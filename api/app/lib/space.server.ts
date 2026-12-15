@@ -21,7 +21,7 @@ export async function getSpace(
   groupId: string,
 ): Promise<GroupSpaceRow | null> {
   return await env.DB.prepare(
-    'SELECT "groupId","conversationId","ownerUserId","displayName","description","avatarFileId","coverFileId","theme","status","requireOwnerApproval","allowMemberChat","createdAt","updatedAt" FROM "groupSpace" WHERE "groupId" = ? LIMIT 1',
+    'SELECT "groupId","conversationId","ownerUserId","displayName","description","avatarFileId","coverFileId","theme","status","requireOwnerApproval","allowMemberChat","createdAt","updatedAt" FROM "unitedchat_groupSpace" WHERE "groupId" = ? LIMIT 1',
   )
     .bind(groupId)
     .first<GroupSpaceRow>();
@@ -39,7 +39,7 @@ export async function membership(
   userId: string,
 ): Promise<SpaceMembership | null> {
   const row = await env.DB.prepare(
-    'SELECT "role","status","lastReadAt" FROM "groupSpaceMember" WHERE "groupId" = ? AND "userId" = ? LIMIT 1',
+    'SELECT "role","status","lastReadAt" FROM "unitedchat_groupSpaceMember" WHERE "groupId" = ? AND "userId" = ? LIMIT 1',
   )
     .bind(groupId, userId)
     .first<{ role: string; status: string; lastReadAt: string | null }>();
@@ -62,7 +62,7 @@ export async function activeMembership(
 
 export async function memberCount(env: AppEnv, groupId: string): Promise<number> {
   const row = await env.DB.prepare(
-    "SELECT COUNT(*) AS n FROM \"groupSpaceMember\" WHERE \"groupId\" = ? AND \"status\" = 'active'",
+    "SELECT COUNT(*) AS n FROM \"unitedchat_groupSpaceMember\" WHERE \"groupId\" = ? AND \"status\" = 'active'",
   )
     .bind(groupId)
     .first<{ n: number }>();

@@ -22,22 +22,22 @@ async function handle({ request, context }: Route.LoaderArgs | Route.ActionArgs)
     if (url.searchParams.get("stats") !== null) {
       const [users, conversations, files, plans, groupSwitch, spaceSwitch] = await Promise.all([
         env.DB.prepare(
-          "SELECT \"status\", COUNT(*) AS n FROM \"user\" GROUP BY \"status\"",
+          "SELECT \"status\", COUNT(*) AS n FROM \"unitedchat_user\" GROUP BY \"status\"",
         ).all<{ status: string; n: number }>(),
         env.DB.prepare(
-          'SELECT "kind", COUNT(*) AS n FROM "conversation" GROUP BY "kind"',
+          'SELECT "kind", COUNT(*) AS n FROM "unitedchat_conversation" GROUP BY "kind"',
         ).all<{ kind: string; n: number }>(),
         env.DB.prepare(
-          "SELECT COUNT(*) AS n, COALESCE(SUM(\"size\"), 0) AS bytes FROM \"file\" WHERE \"status\" = 'active'",
+          "SELECT COUNT(*) AS n, COALESCE(SUM(\"size\"), 0) AS bytes FROM \"unitedchat_file\" WHERE \"status\" = 'active'",
         ).first<{ n: number; bytes: number }>(),
         env.DB.prepare(
-          'SELECT "role", COUNT(*) AS n FROM "user" GROUP BY "role"',
+          'SELECT "role", COUNT(*) AS n FROM "unitedchat_user" GROUP BY "role"',
         ).all<{ role: string; n: number }>(),
         env.DB.prepare(
-          'SELECT "value" FROM "setting" WHERE "key" = \'allow_group_creation\' LIMIT 1',
+          'SELECT "value" FROM "unitedchat_setting" WHERE "key" = \'allow_group_creation\' LIMIT 1',
         ).first<{ value: string }>(),
         env.DB.prepare(
-          'SELECT "value" FROM "setting" WHERE "key" = \'group_space_creation_enabled\' LIMIT 1',
+          'SELECT "value" FROM "unitedchat_setting" WHERE "key" = \'group_space_creation_enabled\' LIMIT 1',
         ).first<{ value: string }>(),
       ]);
       return Response.json({
@@ -59,7 +59,7 @@ async function handle({ request, context }: Route.LoaderArgs | Route.ActionArgs)
       const rows = await env.DB.prepare(
         `SELECT f."id", f."name", f."mimeType", f."kind", f."size", f."createdAt",
                 f."ownerId", u."username" AS ownerUsername
-           FROM "file" AS f LEFT JOIN "user" AS u ON u."id" = f."ownerId"
+           FROM "unitedchat_file" AS f LEFT JOIN "unitedchat_user" AS u ON u."id" = f."ownerId"
           WHERE f."status" = 'active'
           ORDER BY f."createdAt" DESC LIMIT 25`,
       )
@@ -71,13 +71,13 @@ async function handle({ request, context }: Route.LoaderArgs | Route.ActionArgs)
     if (url.searchParams.get("spaces_stats") !== null) {
       const [byStatus, members, pending] = await Promise.all([
         env.DB.prepare(
-          'SELECT "status", COUNT(*) AS n FROM "groupSpace" GROUP BY "status"',
+          'SELECT "status", COUNT(*) AS n FROM "unitedchat_groupSpace" GROUP BY "status"',
         ).all<{ status: string; n: number }>(),
         env.DB.prepare(
-          "SELECT COUNT(*) AS n FROM \"groupSpaceMember\" WHERE \"status\" = 'active'",
+          "SELECT COUNT(*) AS n FROM \"unitedchat_groupSpaceMember\" WHERE \"status\" = 'active'",
         ).first<{ n: number }>(),
         env.DB.prepare(
-          "SELECT COUNT(*) AS n FROM \"groupSpaceJoinRequest\" WHERE \"status\" = 'pending'",
+          "SELECT COUNT(*) AS n FROM \"unitedchat_groupSpaceJoinRequest\" WHERE \"status\" = 'pending'",
         ).first<{ n: number }>(),
       ]);
       return Response.json({
@@ -95,8 +95,8 @@ async function handle({ request, context }: Route.LoaderArgs | Route.ActionArgs)
       const rows = await env.DB.prepare(
         `SELECT g."groupId", g."displayName", g."status", g."createdAt", g."ownerUserId",
                 u."username" AS ownerUsername,
-                (SELECT COUNT(*) FROM "groupSpaceMember" AS m WHERE m."groupId" = g."groupId" AND m."status" = 'active') AS memberCount
-           FROM "groupSpace" AS g LEFT JOIN "user" AS u ON u."id" = g."ownerUserId"
+                (SELECT COUNT(*) FROM "unitedchat_groupSpaceMember" AS m WHERE m."groupId" = g."groupId" AND m."status" = 'active') AS memberCount
+           FROM "unitedchat_groupSpace" AS g LEFT JOIN "unitedchat_user" AS u ON u."id" = g."ownerUserId"
           WHERE g."status" IN ('active','suspended')
             AND (g."displayName" LIKE ? OR g."groupId" LIKE ? OR u."username" LIKE ?)
           ORDER BY g."updatedAt" DESC LIMIT 25`,
@@ -110,7 +110,7 @@ async function handle({ request, context }: Route.LoaderArgs | Route.ActionArgs)
     if (url.searchParams.get("audit") !== null) {
       const limit = Math.min(Number(url.searchParams.get("limit") ?? "50") || 50, 200);
       const rows = await env.DB.prepare(
-        'SELECT a."id", a."action", a."targetId", a."reason", a."createdAt", u."username" AS actor FROM "auditLog" AS a LEFT JOIN "user" AS u ON u."id" = a."actorId" ORDER BY a."createdAt" DESC LIMIT ?',
+        'SELECT a."id", a."action", a."targetId", a."reason", a."createdAt", u."username" AS actor FROM "unitedchat_auditLog" AS a LEFT JOIN "unitedchat_user" AS u ON u."id" = a."actorId" ORDER BY a."createdAt" DESC LIMIT ?',
       )
         .bind(limit)
         .all<Record<string, unknown>>();
@@ -123,7 +123,7 @@ async function handle({ request, context }: Route.LoaderArgs | Route.ActionArgs)
       const like = `%${q}%`;
       const rows = await env.DB.prepare(
         `SELECT "id", "username", "name", "email" IS NULL AS noEmail, "email", "role", "status", "createdAt", "plan"
-           FROM "user"
+           FROM "unitedchat_user"
           WHERE "username" LIKE ? OR "name" LIKE ? OR "email" LIKE ?
           ORDER BY "createdAt" DESC LIMIT 25`,
       )
@@ -158,7 +158,7 @@ async function handle({ request, context }: Route.LoaderArgs | Route.ActionArgs)
     if (action2 === "toggle_group_creation") {
       const enabled = body.enabled === true || body.enabled === "true" || body.enabled === "1";
       await env.DB.prepare(
-        "INSERT INTO \"setting\" (\"key\",\"value\",\"updatedAt\") VALUES ('allow_group_creation', ?, ?) ON CONFLICT(\"key\") DO UPDATE SET \"value\" = excluded.\"value\", \"updatedAt\" = excluded.\"updatedAt\"",
+        "INSERT INTO \"unitedchat_setting\" (\"key\",\"value\",\"updatedAt\") VALUES ('allow_group_creation', ?, ?) ON CONFLICT(\"key\") DO UPDATE SET \"value\" = excluded.\"value\", \"updatedAt\" = excluded.\"updatedAt\"",
       )
         .bind(enabled ? "1" : "0", new Date().toISOString().replace("T", " ").slice(0, 19))
         .run();
@@ -176,7 +176,7 @@ async function handle({ request, context }: Route.LoaderArgs | Route.ActionArgs)
     if (action2 === "toggle_space_creation") {
       const enabled = body.enabled === true || body.enabled === "true" || body.enabled === "1";
       await env.DB.prepare(
-        "INSERT INTO \"setting\" (\"key\",\"value\",\"updatedAt\") VALUES ('group_space_creation_enabled', ?, ?) ON CONFLICT(\"key\") DO UPDATE SET \"value\" = excluded.\"value\", \"updatedAt\" = excluded.\"updatedAt\"",
+        "INSERT INTO \"unitedchat_setting\" (\"key\",\"value\",\"updatedAt\") VALUES ('group_space_creation_enabled', ?, ?) ON CONFLICT(\"key\") DO UPDATE SET \"value\" = excluded.\"value\", \"updatedAt\" = excluded.\"updatedAt\"",
       )
         .bind(enabled ? "1" : "0", new Date().toISOString().replace("T", " ").slice(0, 19))
         .run();
@@ -198,7 +198,7 @@ async function handle({ request, context }: Route.LoaderArgs | Route.ActionArgs)
         return Response.json({ error: "userId + plan (free|basic|premium) required." }, { status: 400 });
       }
       const now = new Date().toISOString().replace("T", " ").slice(0, 19);
-      await env.DB.prepare('UPDATE "user" SET "plan" = ?, "updatedAt" = ? WHERE "id" = ?')
+      await env.DB.prepare('UPDATE "unitedchat_user" SET "plan" = ?, "updatedAt" = ? WHERE "id" = ?')
         .bind(planRaw, now, targetId)
         .run();
       await audit(env, me, "admin.set_plan", targetId, planRaw);
@@ -212,7 +212,7 @@ async function handle({ request, context }: Route.LoaderArgs | Route.ActionArgs)
         return Response.json({ error: "groupId required." }, { status: 400 });
       }
       const space = await env.DB.prepare(
-        'SELECT "groupId", "displayName", "conversationId", "status" FROM "groupSpace" WHERE "groupId" = ? LIMIT 1',
+        'SELECT "groupId", "displayName", "conversationId", "status" FROM "unitedchat_groupSpace" WHERE "groupId" = ? LIMIT 1',
       )
         .bind(groupId)
         .first<{ groupId: string; displayName: string; conversationId: string; status: string }>();
@@ -227,13 +227,13 @@ async function handle({ request, context }: Route.LoaderArgs | Route.ActionArgs)
       }
       const statements: D1PreparedStatement[] = [
         env.DB.prepare(
-          'UPDATE "groupSpace" SET "status" = ?, "updatedAt" = ? WHERE "groupId" = ?',
+          'UPDATE "unitedchat_groupSpace" SET "status" = ?, "updatedAt" = ? WHERE "groupId" = ?',
         ).bind(next, now, groupId),
       ];
       if (action2 === "space_delete") {
         statements.push(
           env.DB.prepare(
-            'UPDATE "groupSpaceMember" SET "status" = ? WHERE "groupId" = ?',
+            'UPDATE "unitedchat_groupSpaceMember" SET "status" = ? WHERE "groupId" = ?',
           ).bind("left", groupId),
         );
       }
@@ -251,7 +251,7 @@ async function handle({ request, context }: Route.LoaderArgs | Route.ActionArgs)
     if (action2 === "delete_file") {
       const fileId = userId; // reuse field
       const row = await env.DB.prepare(
-        'SELECT "id", "objectKey", "b2FileId" FROM "file" WHERE "id" = ? LIMIT 1',
+        'SELECT "id", "objectKey", "b2FileId" FROM "unitedchat_file" WHERE "id" = ? LIMIT 1',
       )
         .bind(fileId)
         .first<{ id: string; objectKey: string; b2FileId: string | null }>();
@@ -263,7 +263,7 @@ async function handle({ request, context }: Route.LoaderArgs | Route.ActionArgs)
           // swallow: row deletion still proceeds
         }
       }
-      await env.DB.prepare("DELETE FROM \"file\" WHERE \"id\" = ?")
+      await env.DB.prepare("DELETE FROM \"unitedchat_file\" WHERE \"id\" = ?")
         .bind(fileId)
         .run();
       await audit(env, me, "file.delete", fileId, reason ?? "admin removed file");
@@ -273,7 +273,7 @@ async function handle({ request, context }: Route.LoaderArgs | Route.ActionArgs)
     // Admin can delete any other account outright (PROJECT_SPEC.md §15/§16).
     if (action2 === "delete_account") {
       const target = await env.DB.prepare(
-        'SELECT "role", "status" FROM "user" WHERE "id" = ? LIMIT 1',
+        'SELECT "role", "status" FROM "unitedchat_user" WHERE "id" = ? LIMIT 1',
       )
         .bind(userId)
         .first<{ role: string; status: string }>();
@@ -282,7 +282,7 @@ async function handle({ request, context }: Route.LoaderArgs | Route.ActionArgs)
       }
       if (target.role === "admin") {
         const admins = await env.DB.prepare(
-          "SELECT COUNT(*) AS n FROM \"user\" WHERE role = 'admin' AND status = 'active'",
+          "SELECT COUNT(*) AS n FROM \"unitedchat_user\" WHERE role = 'admin' AND status = 'active'",
         )
           .first<{ n: number }>();
         if (Number(admins?.n ?? 0) <= 1) {
@@ -292,7 +292,7 @@ async function handle({ request, context }: Route.LoaderArgs | Route.ActionArgs)
           );
         }
       }
-      await env.DB.prepare('DELETE FROM "user" WHERE "id" = ?')
+      await env.DB.prepare('DELETE FROM "unitedchat_user" WHERE "id" = ?')
         .bind(userId)
         .run();
       await audit(env, me, "account.delete", userId, reason ?? "admin removed account");
@@ -310,12 +310,12 @@ async function handle({ request, context }: Route.LoaderArgs | Route.ActionArgs)
     }
     if (next === "banned") {
       // Clear live sessions on ban so restricted accounts drop immediately.
-      await env.DB.prepare('DELETE FROM "session" WHERE "userId" = ?')
+      await env.DB.prepare('DELETE FROM "unitedchat_session" WHERE "userId" = ?')
         .bind(userId)
         .run();
     }
     const result = await env.DB.prepare(
-      'UPDATE "user" SET "status" = ?, "updatedAt" = ? WHERE "id" = ?',
+      'UPDATE "unitedchat_user" SET "status" = ?, "updatedAt" = ? WHERE "id" = ?',
     )
       .bind(next, new Date().toISOString().replace("T", " ").slice(0, 19), userId)
       .run();

@@ -15,7 +15,7 @@ export async function loader({
   }
   const username = String((params as { username?: string }).username ?? "");
   const target = await env.DB.prepare(
-    'SELECT "id" FROM "user" WHERE "username" = ? COLLATE NOCASE LIMIT 1',
+    'SELECT "id" FROM "unitedchat_user" WHERE "username" = ? COLLATE NOCASE LIMIT 1',
   )
     .bind(username)
     .first<{ id: string }>();

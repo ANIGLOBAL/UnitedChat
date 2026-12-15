@@ -10,7 +10,7 @@ async function membership(
 ): Promise<{ me: string; lastReadAt: string | null } | null> {
   const row = await env.DB.prepare(
     `SELECT p."userId", p."lastReadAt"
-       FROM "conversationParticipant" AS p
+       FROM "unitedchat_conversationParticipant" AS p
       WHERE p."conversationId" = ? AND p."userId" = ?
       LIMIT 1`,
   )
@@ -22,8 +22,8 @@ async function membership(
 async function listParticipants(env: AppEnv, conversationId: string) {
   const rows = await env.DB.prepare(
     `SELECT u."id", u."username", u."name", u."image"
-       FROM "conversationParticipant" AS p
-       JOIN "user" AS u ON u."id" = p."userId"
+       FROM "unitedchat_conversationParticipant" AS p
+       JOIN "unitedchat_user" AS u ON u."id" = p."userId"
       WHERE p."conversationId" = ?`,
   )
     .bind(conversationId)
@@ -52,7 +52,7 @@ async function handle({
   if (!member) return Response.json({ error: "Not found." }, { status: 404 });
 
   const meta = await env.DB.prepare(
-    'SELECT "kind", "title" FROM "conversation" WHERE "id" = ? LIMIT 1',
+    'SELECT "kind", "title" FROM "unitedchat_conversation" WHERE "id" = ? LIMIT 1',
   )
     .bind(conversationId)
     .first<{ kind: string; title: string | null }>();
@@ -84,7 +84,7 @@ async function handle({
     if (senderIds.length > 0) {
       const placeholders = senderIds.map(() => "?").join(",");
       const rows = await env.DB.prepare(
-        `SELECT "id", "username", "name" FROM "user" WHERE id IN (${placeholders})`,
+        `SELECT "id", "username", "name" FROM "unitedchat_user" WHERE id IN (${placeholders})`,
       )
         .bind(...senderIds)
         .all<{ id: string; username: string; name: string }>();
@@ -135,7 +135,7 @@ async function handle({
 
     if (hasAttachment) {
       const fileRow = await env.DB.prepare(
-        'SELECT "id","ownerId","name","mimeType","kind","size","status" FROM "file" WHERE "id" = ? LIMIT 1',
+        'SELECT "id","ownerId","name","mimeType","kind","size","status" FROM "unitedchat_file" WHERE "id" = ? LIMIT 1',
       )
         .bind(String(attachmentId))
         .first<{
@@ -186,14 +186,14 @@ async function handle({
 
     if (hasAttachment) {
       await env.DB.prepare(
-        'INSERT OR IGNORE INTO "fileShare" ("fileId","conversationId") VALUES (?, ?)',
+        'INSERT OR IGNORE INTO "unitedchat_fileShare" ("fileId","conversationId") VALUES (?, ?)',
       )
         .bind(String(attachmentId), conversationId)
         .run();
     }
 
     await env.DB.prepare(
-      'UPDATE "conversation" SET "updatedAt" = ? WHERE "id" = ?',
+      'UPDATE "unitedchat_conversation" SET "updatedAt" = ? WHERE "id" = ?',
     )
       .bind(sentAt, conversationId)
       .run();
@@ -219,24 +219,24 @@ async function handle({
       return Response.json({ error: "Chỉ có thể rời nhóm, không thể rời tin nhắn cá nhân." }, { status: 400 });
     }
     await env.DB.prepare(
-      'DELETE FROM "conversationParticipant" WHERE "conversationId" = ? AND "userId" = ?',
+      'DELETE FROM "unitedchat_conversationParticipant" WHERE "conversationId" = ? AND "userId" = ?',
     )
       .bind(conversationId, session.user.id)
       .run();
     const left = await env.DB.prepare(
-      'SELECT COUNT(*) AS n FROM "conversationParticipant" WHERE "conversationId" = ?',
+      'SELECT COUNT(*) AS n FROM "unitedchat_conversationParticipant" WHERE "conversationId" = ?',
     )
       .bind(conversationId)
       .first<{ n: number }>();
     const remaining = Number(left?.n ?? 0);
     let deleted = false;
     if (remaining === 0) {
-      await env.DB.prepare('DELETE FROM "conversation" WHERE "id" = ?')
+      await env.DB.prepare('DELETE FROM "unitedchat_conversation" WHERE "id" = ?')
         .bind(conversationId)
         .run();
       deleted = true;
     } else {
-      await env.DB.prepare('UPDATE "conversation" SET "updatedAt" = ? WHERE "id" = ?')
+      await env.DB.prepare('UPDATE "unitedchat_conversation" SET "updatedAt" = ? WHERE "id" = ?')
         .bind(new Date().toISOString().replace("T", " ").slice(0, 19), conversationId)
         .run();
     }
@@ -247,7 +247,7 @@ async function handle({
     // Mark read.
     const now = new Date().toISOString().replace("T", " ").slice(0, 19);
     await env.DB.prepare(
-      'UPDATE "conversationParticipant" SET "lastReadAt" = ? WHERE "conversationId" = ? AND "userId" = ?',
+      'UPDATE "unitedchat_conversationParticipant" SET "lastReadAt" = ? WHERE "conversationId" = ? AND "userId" = ?',
     )
       .bind(now, conversationId, session.user.id)
       .run();

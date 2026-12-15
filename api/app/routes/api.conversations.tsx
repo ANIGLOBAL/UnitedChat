@@ -25,7 +25,7 @@ async function isParticipant(
   userId: string,
 ): Promise<boolean> {
   const row = await env.DB.prepare(
-    'SELECT 1 AS ok FROM "conversationParticipant" WHERE "conversationId" = ? AND "userId" = ? LIMIT 1',
+    'SELECT 1 AS ok FROM "unitedchat_conversationParticipant" WHERE "conversationId" = ? AND "userId" = ? LIMIT 1',
   )
     .bind(conversationId, userId)
     .first<{ ok: number }>();
@@ -43,8 +43,8 @@ async function handle({ request, context }: Route.LoaderArgs | Route.ActionArgs)
     // conversation's participants (DM or group) in one join query.
     const mine = await env.DB.prepare(
       `SELECT p."conversationId", c."kind", c."title", c."createdAt" AS startedAt, c."updatedAt", p."lastReadAt"
-         FROM "conversationParticipant" AS p
-         JOIN "conversation" AS c ON c."id" = p."conversationId"
+         FROM "unitedchat_conversationParticipant" AS p
+         JOIN "unitedchat_conversation" AS c ON c."id" = p."conversationId"
         WHERE p."userId" = ?
         ORDER BY c."updatedAt" DESC`,
     )
@@ -59,8 +59,8 @@ async function handle({ request, context }: Route.LoaderArgs | Route.ActionArgs)
     const placeholders = ids.map(() => "?").join(",");
     const members = await env.DB.prepare(
       `SELECT p."conversationId", u."id" AS userId, u."username", u."name", u."image"
-         FROM "conversationParticipant" AS p
-         JOIN "user" AS u ON u."id" = p."userId"
+         FROM "unitedchat_conversationParticipant" AS p
+         JOIN "unitedchat_user" AS u ON u."id" = p."userId"
         WHERE p."conversationId" IN (${placeholders})`,
     )
       .bind(...ids)
@@ -169,7 +169,7 @@ async function handle({ request, context }: Route.LoaderArgs | Route.ActionArgs)
     if (requestedUsernames.length > 0) {
       const placeholders2 = requestedUsernames.map(() => "?").join(",");
       const found = await env.DB.prepare(
-        `SELECT "id", "username", "name", "image" FROM "user" WHERE "username" IN (${placeholders2}) COLLATE NOCASE AND status = 'active'`,
+        `SELECT "id", "username", "name", "image" FROM "unitedchat_user" WHERE "username" IN (${placeholders2}) COLLATE NOCASE AND status = 'active'`,
       )
         .bind(...requestedUsernames)
         .all<Person>();
@@ -182,7 +182,7 @@ async function handle({ request, context }: Route.LoaderArgs | Route.ActionArgs)
     if (requestedIds.length > 0) {
       const placeholders3 = requestedIds.map(() => "?").join(",");
       const found = await env.DB.prepare(
-        `SELECT "id", "username", "name", "image" FROM "user" WHERE "id" IN (${placeholders3}) AND status = 'active'`,
+        `SELECT "id", "username", "name", "image" FROM "unitedchat_user" WHERE "id" IN (${placeholders3}) AND status = 'active'`,
       )
         .bind(...requestedIds)
         .all<Person>();
@@ -207,7 +207,7 @@ async function handle({ request, context }: Route.LoaderArgs | Route.ActionArgs)
       // System-wide switch (PROJECT_SPEC.md Section 16.8): admins may disable
       // group creation for everyone (admins keep their own override).
       const settingRow = await env.DB.prepare(
-        'SELECT "value" FROM "setting" WHERE "key" = \'allow_group_creation\' LIMIT 1',
+        'SELECT "value" FROM "unitedchat_setting" WHERE "key" = \'allow_group_creation\' LIMIT 1',
       ).first<{ value: string }>();
       const groupAdmin =
         session.user.role === "admin";
@@ -230,7 +230,7 @@ async function handle({ request, context }: Route.LoaderArgs | Route.ActionArgs)
       : await dmId(me, others[0].id);
 
     const existing = await env.DB.prepare(
-      'SELECT "keyEnvelope" FROM "conversation" WHERE "id" = ? LIMIT 1',
+      'SELECT "keyEnvelope" FROM "unitedchat_conversation" WHERE "id" = ? LIMIT 1',
     )
       .bind(conversationId)
       .first<{ keyEnvelope: string }>();
@@ -241,14 +241,14 @@ async function handle({ request, context }: Route.LoaderArgs | Route.ActionArgs)
       );
       const statements: D1PreparedStatement[] = [
         env.DB.prepare(
-          'INSERT INTO "conversation" ("id","kind","title","keyEnvelope","createdByUserId","createdAt","updatedAt") VALUES (?, ?, ?, ?, ?, ?, ?)',
+          'INSERT INTO "unitedchat_conversation" ("id","kind","title","keyEnvelope","createdByUserId","createdAt","updatedAt") VALUES (?, ?, ?, ?, ?, ?, ?)',
         ).bind(conversationId, isGroup ? "group" : "dm", title, keyEnvelope, me, now, now),
       ];
       const participantUserIds = [me, ...others.map((r) => r.id)];
       for (const userId of [...new Set(participantUserIds)]) {
         statements.push(
           env.DB.prepare(
-            'INSERT OR IGNORE INTO "conversationParticipant" ("conversationId","userId","lastReadAt","joinedAt") VALUES (?, ?, ?, ?)',
+            'INSERT OR IGNORE INTO "unitedchat_conversationParticipant" ("conversationId","userId","lastReadAt","joinedAt") VALUES (?, ?, ?, ?)',
           ).bind(conversationId, userId, userId === me ? now : null, now),
         );
       }

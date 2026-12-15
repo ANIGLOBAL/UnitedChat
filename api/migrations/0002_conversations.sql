@@ -4,7 +4,7 @@
 -- with plain SQL. Conversation content keys are generated server-side and
 -- stored encrypted (AES-256-GCM envelope with CONVERSATION_KEY_ENCRYPTION_KEY).
 
-CREATE TABLE IF NOT EXISTS "conversation" (
+CREATE TABLE IF NOT EXISTS "unitedchat_conversation" (
   "id" TEXT PRIMARY KEY NOT NULL,
   "kind" TEXT NOT NULL DEFAULT 'dm',
   "keyEnvelope" TEXT NOT NULL,
@@ -13,15 +13,15 @@ CREATE TABLE IF NOT EXISTS "conversation" (
   "updatedAt" DATE NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS "conversationParticipant" (
-  "conversationId" TEXT NOT NULL REFERENCES "conversation" ("id") ON DELETE CASCADE,
-  "userId" TEXT NOT NULL REFERENCES "user" ("id") ON DELETE CASCADE,
+CREATE TABLE IF NOT EXISTS "unitedchat_conversationParticipant" (
+  "conversationId" TEXT NOT NULL REFERENCES "unitedchat_conversation" ("id") ON DELETE CASCADE,
+  "userId" TEXT NOT NULL REFERENCES "unitedchat_user" ("id") ON DELETE CASCADE,
   "lastReadAt" DATE,
   "joinedAt" DATE NOT NULL,
   PRIMARY KEY ("conversationId", "userId")
 );
 
-CREATE INDEX IF NOT EXISTS "conversationParticipant_userId_idx"
-  ON "conversationParticipant" ("userId");
-CREATE INDEX IF NOT EXISTS "conversation_updatedAt_idx"
-  ON "conversation" ("updatedAt");
+CREATE INDEX IF NOT EXISTS "unitedchat_conversationParticipant_userId_idx"
+  ON "unitedchat_conversationParticipant" ("userId");
+CREATE INDEX IF NOT EXISTS "unitedchat_conversation_updatedAt_idx"
+  ON "unitedchat_conversation" ("updatedAt");

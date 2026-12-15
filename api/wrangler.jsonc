@@ -13,14 +13,20 @@
 		"FREE_STORAGE_BYTES": "524288000",
 		"IMAGE_MAX_BYTES": "20971520",
 		"FILE_MAX_BYTES": "20971520",
-		"B2_DOWNLOAD_TTL_SECONDS": "1800"
+		"B2_DOWNLOAD_TTL_SECONDS": "1800",
+		"ANIGLOBAL_AUTH_URL": "https://aniglobal.github.io/ANIGLOBAL-client/auth/continue",
+		"ANIGLOBAL_CLIENT_ID": "agc_unitedchat",
+		"ANIGLOBAL_TOKEN_URL": "https://sginup-loginsystem.aniviet.workers.dev/api/oauth/token",
+		"ANIGLOBAL_USERINFO_URL": "https://sginup-loginsystem.aniviet.workers.dev/api/oauth/userinfo",
+		"ANIGLOBAL_STATUS_URL": "https://sginup-loginsystem.aniviet.workers.dev/api/account/status"
 	},
 	"d1_databases": [
 		{
 			"binding": "DB",
-			"database_name": "unitedchat",
-			"database_id": "f8761dbb-2931-41a2-a0fb-19e13b1924a6",
-			"migrations_dir": "migrations"
+			"database_name": "aniglobal-db",
+			"database_id": "d33d5d16-3c36-43dc-a4e9-45e6dc4049a9",
+			"migrations_dir": "migrations",
+			"migrations_table": "unitedchat_migrations"
 		}
 	],
 	"durable_objects": {

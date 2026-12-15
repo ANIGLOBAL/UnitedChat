@@ -110,7 +110,7 @@ async function handle({ request, context }: Route.LoaderArgs | Route.ActionArgs)
     ) {
       const id = typeof fileId === "string" ? fileId.trim() : "";
       const row = await env.DB.prepare(
-        'SELECT "id","ownerId","mimeType","kind","status","size" FROM "file" WHERE "id" = ? LIMIT 1',
+        'SELECT "id","ownerId","mimeType","kind","status","size" FROM "unitedchat_file" WHERE "id" = ? LIMIT 1',
       )
         .bind(id)
         .first<{ id: string; ownerId: string; mimeType: string; kind: string; status: string; size: number }>();
@@ -136,7 +136,7 @@ async function handle({ request, context }: Route.LoaderArgs | Route.ActionArgs)
       if (!oldId) return;
       try {
         const old = await env.DB.prepare(
-          'SELECT "objectKey","b2FileId" FROM "file" WHERE "id" = ?',
+          'SELECT "objectKey","b2FileId" FROM "unitedchat_file" WHERE "id" = ?',
         )
           .bind(oldId)
           .first<{ objectKey: string; b2FileId: string | null }>();
@@ -147,7 +147,7 @@ async function handle({ request, context }: Route.LoaderArgs | Route.ActionArgs)
             // orphan B2 fine
           }
         }
-        await env.DB.prepare('DELETE FROM "file" WHERE "id" = ?')
+        await env.DB.prepare('DELETE FROM "unitedchat_file" WHERE "id" = ?')
           .bind(oldId)
           .run();
       } catch {
@@ -160,10 +160,10 @@ async function handle({ request, context }: Route.LoaderArgs | Route.ActionArgs)
       if ("fail" in avatar && avatar.fail) {
         return Response.json({ error: avatar.fail }, { status: 400 });
       }
-      const oldRow = await env.DB.prepare('SELECT "image" FROM "user" WHERE "id" = ?')
+      const oldRow = await env.DB.prepare('SELECT "image" FROM "unitedchat_user" WHERE "id" = ?')
         .bind(meId)
         .first<{ image: string | null }>();
-      await env.DB.prepare('UPDATE "user" SET "image" = ?, "updatedAt" = ? WHERE "id" = ?')
+      await env.DB.prepare('UPDATE "unitedchat_user" SET "image" = ?, "updatedAt" = ? WHERE "id" = ?')
         .bind((avatar as { ok: { id: string } }).ok.id, now(), meId)
         .run();
       await wipeOldFile(oldRow?.image ?? null);
@@ -173,10 +173,10 @@ async function handle({ request, context }: Route.LoaderArgs | Route.ActionArgs)
       if ("fail" in banner && banner.fail) {
         return Response.json({ error: banner.fail }, { status: 400 });
       }
-      const oldRow = await env.DB.prepare('SELECT "bannerFileId" FROM "user" WHERE "id" = ?')
+      const oldRow = await env.DB.prepare('SELECT "bannerFileId" FROM "unitedchat_user" WHERE "id" = ?')
         .bind(meId)
         .first<{ bannerFileId: string | null }>();
-      await env.DB.prepare('UPDATE "user" SET "bannerFileId" = ?, "updatedAt" = ? WHERE "id" = ?')
+      await env.DB.prepare('UPDATE "unitedchat_user" SET "bannerFileId" = ?, "updatedAt" = ? WHERE "id" = ?')
         .bind((banner as { ok: { id: string } }).ok.id, now(), meId)
         .run();
       await wipeOldFile(oldRow?.bannerFileId ?? null);
@@ -196,7 +196,7 @@ async function handle({ request, context }: Route.LoaderArgs | Route.ActionArgs)
 
     try {
       const row = await env.DB.prepare(
-        'SELECT id, name, email, username, bio, role, status, image, bannerFileId, plan, twoFactorEnabled, createdAt, updatedAt FROM "user" WHERE id = ? LIMIT 1',
+        'SELECT id, name, email, username, bio, role, status, image, bannerFileId, plan, twoFactorEnabled, createdAt, updatedAt FROM "unitedchat_user" WHERE id = ? LIMIT 1',
       )
         .bind(session.user.id)
         .first<Record<string, unknown>>();
@@ -224,7 +224,7 @@ async function handle({ request, context }: Route.LoaderArgs | Route.ActionArgs)
     }
 
     const accountRow = await env.DB.prepare(
-      'SELECT "password" FROM "account" WHERE "userId" = ? AND "providerId" = ? LIMIT 1',
+      'SELECT "password" FROM "unitedchat_account" WHERE "userId" = ? AND "providerId" = ? LIMIT 1',
     )
       .bind(session.user.id, "credential")
       .first<{ password: string }>();
@@ -238,7 +238,7 @@ async function handle({ request, context }: Route.LoaderArgs | Route.ActionArgs)
 
     if (String(session.user.role ?? "") === "admin") {
       const admins = await env.DB.prepare(
-        "SELECT COUNT(*) AS n FROM \"user\" WHERE role = 'admin' AND status = 'active'",
+        "SELECT COUNT(*) AS n FROM \"unitedchat_user\" WHERE role = 'admin' AND status = 'active'",
       )
         .first<{ n: number }>();
       if (Number(admins?.n ?? 0) <= 1) {
@@ -252,7 +252,7 @@ async function handle({ request, context }: Route.LoaderArgs | Route.ActionArgs)
     // Best-effort removal of owned files on B2 (D1 rows cascade).
     try {
       const files = await env.DB.prepare(
-        'SELECT "objectKey", "b2FileId" FROM "file" WHERE "ownerId" = ?',
+        'SELECT "objectKey", "b2FileId" FROM "unitedchat_file" WHERE "ownerId" = ?',
       )
         .bind(session.user.id)
         .all<{ objectKey: string; b2FileId: string | null }>();
@@ -268,7 +268,7 @@ async function handle({ request, context }: Route.LoaderArgs | Route.ActionArgs)
       // ignore
     }
 
-    await env.DB.prepare('DELETE FROM "user" WHERE "id" = ?')
+    await env.DB.prepare('DELETE FROM "unitedchat_user" WHERE "id" = ?')
       .bind(session.user.id)
       .run();
     return Response.json({ ok: true });

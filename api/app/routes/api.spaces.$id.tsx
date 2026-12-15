@@ -30,7 +30,7 @@ async function handle({ request, params, context }: Route.LoaderArgs | Route.Act
   if (request.method === "GET") {
     if (!membership) {
       const pending = await env.DB.prepare(
-        "SELECT 1 AS ok FROM \"groupSpaceJoinRequest\" WHERE \"groupId\" = ? AND \"applicantUserId\" = ? AND \"status\" = 'pending' LIMIT 1",
+        "SELECT 1 AS ok FROM \"unitedchat_groupSpaceJoinRequest\" WHERE \"groupId\" = ? AND \"applicantUserId\" = ? AND \"status\" = 'pending' LIMIT 1",
       )
         .bind(groupId, me)
         .first<{ ok: number }>();
@@ -103,7 +103,7 @@ async function handle({ request, params, context }: Route.LoaderArgs | Route.Act
     async function assertOwnImage(fileId: unknown) {
       const id = typeof fileId === "string" ? fileId.trim() : "";
       const row = await env.DB.prepare(
-        'SELECT "id","ownerId","mimeType","kind","status" FROM "file" WHERE "id" = ? LIMIT 1',
+        'SELECT "id","ownerId","mimeType","kind","status" FROM "unitedchat_file" WHERE "id" = ? LIMIT 1',
       )
         .bind(id)
         .first<{ id: string; ownerId: string; mimeType: string; kind: string; status: string }>();
@@ -121,7 +121,7 @@ async function handle({ request, params, context }: Route.LoaderArgs | Route.Act
         return Response.json({ error: "Avatar không hợp lệ (ảnh của bạn, đang hoạt động)." }, { status: 400 });
       }
       if (row.mimeType === "image/gif") {
-        const ownerPlan = await env.DB.prepare('SELECT "plan", "role" FROM "user" WHERE "id" = ?')
+        const ownerPlan = await env.DB.prepare('SELECT "plan", "role" FROM "unitedchat_user" WHERE "id" = ?')
           .bind(me)
           .first<{ plan: string; role: string }>();
         const paid = ownerPlan?.role === "admin" || ownerPlan?.plan === "basic" || ownerPlan?.plan === "premium";
@@ -147,7 +147,7 @@ async function handle({ request, params, context }: Route.LoaderArgs | Route.Act
     updates.push('"updatedAt" = ?');
     binds.push(now);
     await env.DB.prepare(
-      `UPDATE "groupSpace" SET ${updates.join(", ")} WHERE "groupId" = ?`,
+      `UPDATE "unitedchat_groupSpace" SET ${updates.join(", ")} WHERE "groupId" = ?`,
     )
       .bind(...binds, groupId)
       .run();
@@ -167,10 +167,10 @@ async function handle({ request, params, context }: Route.LoaderArgs | Route.Act
     }
     await env.DB.batch([
       env.DB.prepare(
-        'UPDATE "groupSpace" SET "status" = ? , "updatedAt" = ? WHERE "groupId" = ?',
+        'UPDATE "unitedchat_groupSpace" SET "status" = ? , "updatedAt" = ? WHERE "groupId" = ?',
       ).bind("deleted", now, groupId),
       env.DB.prepare(
-        'UPDATE "groupSpaceMember" SET "status" = ? WHERE "groupId" = ?',
+        'UPDATE "unitedchat_groupSpaceMember" SET "status" = ? WHERE "groupId" = ?',
       ).bind("left", groupId),
     ]);
     await audit(env, me, "space.delete", groupId, space.displayName);

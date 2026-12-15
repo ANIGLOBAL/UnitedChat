@@ -20,7 +20,7 @@ async function handle({ request, params, context }: Route.ActionArgs) {
 
   const me = String(session.user.id);
   const member = await env.DB.prepare(
-    'SELECT 1 AS ok FROM "conversationParticipant" WHERE "conversationId" = ? AND "userId" = ? LIMIT 1',
+    'SELECT 1 AS ok FROM "unitedchat_conversationParticipant" WHERE "conversationId" = ? AND "userId" = ? LIMIT 1',
   )
     .bind(conversationId, me)
     .first<{ ok: number }>();

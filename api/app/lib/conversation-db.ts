@@ -10,7 +10,7 @@ export async function isParticipantDb(
   userId: string,
 ): Promise<boolean> {
   const row = await env.DB.prepare(
-    'SELECT 1 AS ok FROM "conversationParticipant" WHERE "conversationId" = ? AND "userId" = ? LIMIT 1',
+    'SELECT 1 AS ok FROM "unitedchat_conversationParticipant" WHERE "conversationId" = ? AND "userId" = ? LIMIT 1',
   )
     .bind(conversationId, userId)
     .first<{ ok: number }>();

@@ -35,4 +35,11 @@ export interface AppEnv {
   B2_DOWNLOAD_TTL_SECONDS?: string;
   WEB_PUSH_VAPID_PRIVATE_KEY?: string;
   QA_GATE_KEY?: string;
+  ANIGLOBAL_AUTH_URL?: string;
+  ANIGLOBAL_CLIENT_ID?: string;
+  ANIGLOBAL_CLIENT_SECRET?: string;
+  ANIGLOBAL_TOKEN_URL?: string;
+  ANIGLOBAL_USERINFO_URL?: string;
+  ANIGLOBAL_STATUS_URL?: string;
+  ANIGLOBAL_STATUS_SECRET?: string;
 }

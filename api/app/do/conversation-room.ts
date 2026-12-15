@@ -95,7 +95,7 @@ export class ConversationRoomDO extends DurableObject<AppEnv> {
       return this.contentKey;
     }
     const row = await this.env.DB.prepare(
-      'SELECT "keyEnvelope" FROM "conversation" WHERE "id" = ? LIMIT 1',
+      'SELECT "keyEnvelope" FROM "unitedchat_conversation" WHERE "id" = ? LIMIT 1',
     )
       .bind(conversationId)
       .first<{ keyEnvelope: string }>();

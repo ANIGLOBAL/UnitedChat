@@ -6,7 +6,7 @@ export async function requireAdmin(
 ): Promise<boolean> {
   if (typeof userId !== "string" || userId.length === 0) return false;
   const row = await env.DB.prepare(
-    "SELECT 1 AS ok FROM \"user\" WHERE \"id\" = ? AND \"role\" = 'admin' AND \"status\" = 'active' LIMIT 1",
+    "SELECT 1 AS ok FROM \"unitedchat_user\" WHERE \"id\" = ? AND \"role\" = 'admin' AND \"status\" = 'active' LIMIT 1",
   )
     .bind(userId)
     .first<{ ok: number }>();
@@ -21,7 +21,7 @@ export async function audit(
   reason: string | null,
 ): Promise<void> {
   await env.DB.prepare(
-    'INSERT INTO "auditLog" ("id","actorId","action","targetId","reason","createdAt") VALUES (?, ?, ?, ?, ?, ?)',
+    'INSERT INTO "unitedchat_auditLog" ("id","actorId","action","targetId","reason","createdAt") VALUES (?, ?, ?, ?, ?, ?)',
   )
     .bind(
       crypto.randomUUID(),

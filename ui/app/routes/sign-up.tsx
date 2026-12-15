@@ -3,7 +3,7 @@ import { Link, useNavigate } from "react-router";
 
 import { Logo, Shield, Sparkles, Users } from "~/components/icons";
 import { Button, inputClass, labelClass } from "~/components/ui";
-import { api, setStoredAuthToken } from "~/lib/api";
+import { api, appBase, setStoredAuthToken } from "~/lib/api";
 import { useAuth } from "~/lib/auth";
 import { useTurnstile } from "~/lib/use-turnstile";
 
@@ -18,7 +18,26 @@ export default function SignUp() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [oauthBusy, setOauthBusy] = useState(false);
   const { ref, token, enabled } = useTurnstile();
+
+  async function continueWithAniglobal() {
+    setOauthBusy(true);
+    setError(null);
+    const answer = await api<{ url?: string }>("/api/auth/sign-in/social", {
+      method: "POST",
+      body: JSON.stringify({
+        provider: "aniglobal",
+        callbackURL: `${window.location.origin}${appBase()}/`,
+      }),
+    });
+    if (!answer.ok || !answer.data.url) {
+      setOauthBusy(false);
+      setError(answer.ok ? "Không mở được ANIGLOBAL." : answer.error);
+      return;
+    }
+    window.location.assign(answer.data.url);
+  }
 
   async function submit() {
     const uname = username.trim().toLowerCase();
@@ -99,6 +118,24 @@ export default function SignUp() {
         <p className="mt-1 text-[13px] text-slate-500 dark:text-slate-400">
           Một tài khoản dùng cho tin nhắn, nhóm và không gian.
         </p>
+
+        <div className="mt-6 space-y-4">
+          <Button
+            variant="secondary"
+            size="lg"
+            className="w-full"
+            loading={oauthBusy}
+            disabled={busy}
+            onClick={continueWithAniglobal}
+          >
+            Tiếp tục với ANIGLOBAL Account
+          </Button>
+          <div className="flex items-center gap-3 text-[10px] font-semibold uppercase tracking-[0.2em] text-slate-400">
+            <span className="h-px flex-1 bg-slate-200 dark:bg-slate-700" />
+            hoặc
+            <span className="h-px flex-1 bg-slate-200 dark:bg-slate-700" />
+          </div>
+        </div>
 
         <form
           className="mt-6 space-y-4"

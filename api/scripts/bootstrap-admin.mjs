@@ -49,20 +49,20 @@ const accountId = userId;
 const q = (value) => `'${value.replace(/'/g, "''")}'`;
 
 const sql = `
-INSERT INTO "user" ("id","name","email","emailVerified","image","bio","twoFactorEnabled","username","role","status","createdAt","updatedAt")
+INSERT INTO "unitedchat_user" ("id","name","email","emailVerified","image","bio","twoFactorEnabled","username","role","status","createdAt","updatedAt")
 SELECT ${q(userId)}, ${q(username)}, ${q(email)}, 0, NULL, NULL, 0, ${q(username)}, 'admin', 'active', ${q(now)}, ${q(now)}
-WHERE NOT EXISTS (SELECT 1 FROM "user" WHERE "username" = ${q(username)} COLLATE NOCASE OR "email" = ${q(email)} COLLATE NOCASE);
+WHERE NOT EXISTS (SELECT 1 FROM "unitedchat_user" WHERE "username" = ${q(username)} COLLATE NOCASE OR "email" = ${q(email)} COLLATE NOCASE);
 
-INSERT INTO "account" ("id","accountId","providerId","userId","accessToken","refreshToken","idToken","accessTokenExpiresAt","refreshTokenExpiresAt","scope","password","createdAt","updatedAt")
+INSERT INTO "unitedchat_account" ("id","accountId","providerId","userId","accessToken","refreshToken","idToken","accessTokenExpiresAt","refreshTokenExpiresAt","scope","password","createdAt","updatedAt")
 SELECT ${q(accountId)}, ${q(accountId)}, 'credential', ${q(userId)}, NULL, NULL, NULL, NULL, NULL, NULL, ${q(hash)}, ${q(now)}, ${q(now)}
-WHERE EXISTS (SELECT 1 FROM "user" WHERE "id" = ${q(userId)} AND "username" = ${q(username)} COLLATE NOCASE)
-  AND NOT EXISTS (SELECT 1 FROM "account" WHERE "userId" = ${q(userId)} AND "providerId" = 'credential');
+WHERE EXISTS (SELECT 1 FROM "unitedchat_user" WHERE "id" = ${q(userId)} AND "username" = ${q(username)} COLLATE NOCASE)
+  AND NOT EXISTS (SELECT 1 FROM "unitedchat_account" WHERE "userId" = ${q(userId)} AND "providerId" = 'credential');
 
-UPDATE "user" SET "role" = 'admin', "status" = 'active', "updatedAt" = ${q(now)}
+UPDATE "unitedchat_user" SET "role" = 'admin', "status" = 'active', "updatedAt" = ${q(now)}
 WHERE "email" = ${q(email)} COLLATE NOCASE AND ("role" != 'admin' OR "status" != 'active');
 
-UPDATE "account" SET "password" = ${q(hash)}, "updatedAt" = ${q(now)}
-WHERE "userId" = (SELECT "id" FROM "user" WHERE "email" = ${q(email)} COLLATE NOCASE)
+UPDATE "unitedchat_account" SET "password" = ${q(hash)}, "updatedAt" = ${q(now)}
+WHERE "userId" = (SELECT "id" FROM "unitedchat_user" WHERE "email" = ${q(email)} COLLATE NOCASE)
   AND "providerId" = 'credential';
 `;
 

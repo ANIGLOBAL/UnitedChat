@@ -46,7 +46,7 @@ async function handle({ request, context }: Route.LoaderArgs | Route.ActionArgs)
 
   if (request.method === "GET") {
     const rows = await env.DB.prepare(
-      'SELECT "id","name","mimeType","kind","size","status","createdAt" FROM "file" WHERE "ownerId" = ? ORDER BY "createdAt" DESC LIMIT 200',
+      'SELECT "id","name","mimeType","kind","size","status","createdAt" FROM "unitedchat_file" WHERE "ownerId" = ? ORDER BY "createdAt" DESC LIMIT 200',
     )
       .bind(me)
       .all<Record<string, unknown>>();
@@ -93,7 +93,7 @@ async function handle({ request, context }: Route.LoaderArgs | Route.ActionArgs)
 
   const quota = Number(env.FREE_STORAGE_BYTES) || 500 * 1024 * 1024;
   const usageRow = await env.DB.prepare(
-    "SELECT COALESCE(SUM(\"size\"), 0) AS used FROM \"file\" WHERE \"ownerId\" = ? AND \"status\" = 'active'",
+    "SELECT COALESCE(SUM(\"size\"), 0) AS used FROM \"unitedchat_file\" WHERE \"ownerId\" = ? AND \"status\" = 'active'",
   )
     .bind(me)
     .first<{ used: number }>();
@@ -114,7 +114,7 @@ async function handle({ request, context }: Route.LoaderArgs | Route.ActionArgs)
   try {
     const uploaded = await b2Upload(env, env.B2_BUCKET_ID ?? "", objectKey, mime, bytes);
     const result = await env.DB.prepare(
-      'INSERT INTO "file" ("id","ownerId","objectKey","b2FileId","name","mimeType","kind","size","status","createdAt","updatedAt") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      'INSERT INTO "unitedchat_file" ("id","ownerId","objectKey","b2FileId","name","mimeType","kind","size","status","createdAt","updatedAt") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     )
       .bind(
         fileId,

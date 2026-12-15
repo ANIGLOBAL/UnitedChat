@@ -38,11 +38,10 @@ window.UNITEDCHAT_CONFIG = {
 
 ## Cấu hình backend
 
-1. Tạo D1 database rồi thay `database_id` trong `api/wrangler.jsonc`:
+1. Dùng chung D1 `aniglobal-db` đã cấu hình trong `api/wrangler.jsonc` (không tạo DB riêng):
 
    ```powershell
    cd api
-   npx wrangler d1 create unitedchat
    npm run db:migrate:remote
    ```
 

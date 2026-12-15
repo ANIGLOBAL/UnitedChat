@@ -96,7 +96,7 @@ async function isSpaceMember(env: AppEnv, conversationId: string, userId: string
   // Group Space rooms authorize through groupSpaceMember; the chat pipeline
   // stays conversation-agnostic (PROJECT_SPEC_2.md §9.3).
   const row = await env.DB.prepare(
-    "SELECT 1 AS ok FROM \"groupSpace\" AS g JOIN \"groupSpaceMember\" AS m ON m.\"groupId\" = g.\"groupId\" WHERE g.\"conversationId\" = ? AND m.\"userId\" = ? AND m.\"status\" = 'active' AND g.\"status\" = 'active' LIMIT 1",
+    "SELECT 1 AS ok FROM \"unitedchat_groupSpace\" AS g JOIN \"unitedchat_groupSpaceMember\" AS m ON m.\"groupId\" = g.\"groupId\" WHERE g.\"conversationId\" = ? AND m.\"userId\" = ? AND m.\"status\" = 'active' AND g.\"status\" = 'active' LIMIT 1",
   )
     .bind(conversationId, userId)
     .first<{ ok: number }>();

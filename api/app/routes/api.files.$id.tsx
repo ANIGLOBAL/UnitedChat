@@ -20,7 +20,7 @@ type FileRow = {
 async function loadFile(env: AppEnv, id: string): Promise<FileRow | null> {
   return (
     (await env.DB.prepare(
-      'SELECT "id","ownerId","objectKey","b2FileId","name","mimeType","kind","size","status" FROM "file" WHERE "id" = ? LIMIT 1',
+      'SELECT "id","ownerId","objectKey","b2FileId","name","mimeType","kind","size","status" FROM "unitedchat_file" WHERE "id" = ? LIMIT 1',
     )
       .bind(id)
       .first<FileRow>()) ?? null
@@ -53,14 +53,14 @@ async function handle({ request, params, context }: Route.LoaderArgs | Route.Act
       return Response.json({ error: "File is unavailable." }, { status: 404 });
     }
     const adminRow = await env.DB.prepare(
-      "SELECT 1 AS ok FROM \"user\" WHERE \"id\" = ? AND \"role\" = 'admin' LIMIT 1",
+      "SELECT 1 AS ok FROM \"unitedchat_user\" WHERE \"id\" = ? AND \"role\" = 'admin' LIMIT 1",
     )
       .bind(me)
       .first<{ ok: number }>();
     const isAdmin = adminRow !== null;
     if (!ownerAccess(env, row, me) && !isAdmin) {
       const shared = await env.DB.prepare(
-        'SELECT 1 AS ok FROM "fileShare" AS s JOIN "conversationParticipant" AS p ON p."conversationId" = s."conversationId" WHERE s."fileId" = ? AND p."userId" = ? LIMIT 1',
+        'SELECT 1 AS ok FROM "unitedchat_fileShare" AS s JOIN "unitedchat_conversationParticipant" AS p ON p."conversationId" = s."conversationId" WHERE s."fileId" = ? AND p."userId" = ? LIMIT 1',
       )
         .bind(fileId, me)
         .first<{ ok: number }>();
@@ -68,8 +68,8 @@ async function handle({ request, params, context }: Route.LoaderArgs | Route.Act
         // Space avatar/banner: any active member of a shared Group Space may
         // view the referenced profile image (ChatSpace members pages).
         const spaceShared = await env.DB.prepare(
-          `SELECT 1 AS ok FROM "groupSpaceMember" AS m1
-            JOIN "groupSpaceMember" AS m2 ON m1."groupId" = m2."groupId"
+          `SELECT 1 AS ok FROM "unitedchat_groupSpaceMember" AS m1
+            JOIN "unitedchat_groupSpaceMember" AS m2 ON m1."groupId" = m2."groupId"
            WHERE m1."status" = 'active' AND m2."status" = 'active'
              AND m1."userId" = ? AND m2."userId" = ? LIMIT 1`,
         )
@@ -90,7 +90,7 @@ async function handle({ request, params, context }: Route.LoaderArgs | Route.Act
   // Delete: owner or admin (PROJECT_SPEC.md Section 11.5).
   if (request.method === "DELETE") {
     const adminRow = await env.DB.prepare(
-      "SELECT 1 AS ok FROM \"user\" WHERE \"id\" = ? AND \"role\" = 'admin' LIMIT 1",
+      "SELECT 1 AS ok FROM \"unitedchat_user\" WHERE \"id\" = ? AND \"role\" = 'admin' LIMIT 1",
     )
       .bind(me)
       .first<{ ok: number }>();
@@ -100,7 +100,7 @@ async function handle({ request, params, context }: Route.LoaderArgs | Route.Act
       return Response.json({ error: "Forbidden." }, { status: 403 });
     }
 
-    await env.DB.prepare('UPDATE "file" SET "status" = \'deleting\', "updatedAt" = ? WHERE "id" = ?')
+    await env.DB.prepare('UPDATE "unitedchat_file" SET "status" = \'deleting\', "updatedAt" = ? WHERE "id" = ?')
       .bind(new Date().toISOString().replace("T", " ").slice(0, 19), fileId)
       .run();
 
@@ -115,7 +115,7 @@ async function handle({ request, params, context }: Route.LoaderArgs | Route.Act
       }
     }
     if (deleted) {
-      await env.DB.prepare('DELETE FROM "file" WHERE "id" = ?').bind(fileId).run();
+      await env.DB.prepare('DELETE FROM "unitedchat_file" WHERE "id" = ?').bind(fileId).run();
     }
     return Response.json({ success: true });
   }

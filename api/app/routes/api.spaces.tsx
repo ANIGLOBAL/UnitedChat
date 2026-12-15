@@ -14,7 +14,7 @@ async function settingsFor(
   fallback: string,
 ): Promise<string> {
   const row = await env.DB.prepare(
-    'SELECT "value" FROM "setting" WHERE "key" = ? LIMIT 1',
+    'SELECT "value" FROM "unitedchat_setting" WHERE "key" = ? LIMIT 1',
   )
     .bind(key)
     .first<{ value: string }>();
@@ -33,8 +33,8 @@ async function handle({ request, context }: Route.LoaderArgs | Route.ActionArgs)
               g."requireOwnerApproval", g."avatarFileId", g."coverFileId",
               g."createdAt", g."updatedAt",
               m."role", m."lastReadAt", m."joinedAt"
-         FROM "groupSpaceMember" AS m
-         JOIN "groupSpace" AS g ON g."groupId" = m."groupId"
+         FROM "unitedchat_groupSpaceMember" AS m
+         JOIN "unitedchat_groupSpace" AS g ON g."groupId" = m."groupId"
         WHERE m."userId" = ? AND m."status" = 'active'
         ORDER BY g."updatedAt" DESC`,
     )
@@ -55,7 +55,7 @@ async function handle({ request, context }: Route.LoaderArgs | Route.ActionArgs)
     }));
 
     const ownedCount = await env.DB.prepare(
-      "SELECT COUNT(*) AS n FROM \"groupSpace\" WHERE \"ownerUserId\" = ? AND \"status\" IN ('active','suspended')",
+      "SELECT COUNT(*) AS n FROM \"unitedchat_groupSpace\" WHERE \"ownerUserId\" = ? AND \"status\" IN ('active','suspended')",
     )
       .bind(me)
       .first<{ n: number }>();
@@ -108,11 +108,11 @@ async function handle({ request, context }: Route.LoaderArgs | Route.ActionArgs)
     // Owned-space limit by plan (admin = unlimited; basic = 2; premium = 3;
     // free = 1). Active or suspended spaces occupy slots; deleted frees them.
     const owned = await env.DB.prepare(
-      "SELECT COUNT(*) AS n FROM \"groupSpace\" WHERE \"ownerUserId\" = ? AND \"status\" IN ('active','suspended')",
+      "SELECT COUNT(*) AS n FROM \"unitedchat_groupSpace\" WHERE \"ownerUserId\" = ? AND \"status\" IN ('active','suspended')",
     )
       .bind(me)
       .first<{ n: number }>();
-    const myPlan = await env.DB.prepare('SELECT "plan", "role" FROM "user" WHERE "id" = ?')
+    const myPlan = await env.DB.prepare('SELECT "plan", "role" FROM "unitedchat_user" WHERE "id" = ?')
       .bind(me)
       .first<{ plan: string; role: string }>();
     const plan = String(myPlan?.plan ?? "free");
@@ -137,10 +137,10 @@ async function handle({ request, context }: Route.LoaderArgs | Route.ActionArgs)
 
     const results = await env.DB.batch([
       env.DB.prepare(
-        'INSERT INTO "conversation" ("id","kind","title","keyEnvelope","createdByUserId","createdAt","updatedAt") VALUES (?, ?, ?, ?, ?, ?, ?)',
+        'INSERT INTO "unitedchat_conversation" ("id","kind","title","keyEnvelope","createdByUserId","createdAt","updatedAt") VALUES (?, ?, ?, ?, ?, ?, ?)',
       ).bind(conversationId, "space", displayName, keyEnvelope, me, now, now),
       env.DB.prepare(
-        'INSERT INTO "groupSpace" ("groupId","conversationId","ownerUserId","displayName","description","status","requireOwnerApproval","createdAt","updatedAt") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        'INSERT INTO "unitedchat_groupSpace" ("groupId","conversationId","ownerUserId","displayName","description","status","requireOwnerApproval","createdAt","updatedAt") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
       ).bind(
         groupId,
         conversationId,
@@ -153,7 +153,7 @@ async function handle({ request, context }: Route.LoaderArgs | Route.ActionArgs)
         now,
       ),
       env.DB.prepare(
-        'INSERT INTO "groupSpaceMember" ("groupId","userId","role","status","lastReadAt","joinedAt") VALUES (?, ?, ?, ?, ?, ?)',
+        'INSERT INTO "unitedchat_groupSpaceMember" ("groupId","userId","role","status","lastReadAt","joinedAt") VALUES (?, ?, ?, ?, ?, ?)',
       ).bind(groupId, me, "owner", "active", now, now),
     ]);
     if (results.some((r) => !r.success)) {

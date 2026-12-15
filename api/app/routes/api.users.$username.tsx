@@ -26,7 +26,7 @@ export async function loader({ params, context }: Route.LoaderArgs) {
   }
 
   const result = await env.DB.prepare(
-    "SELECT id, name, username, bio, image, bannerFileId, plan, createdAt FROM \"user\" WHERE username = ? COLLATE NOCASE AND status = 'active' LIMIT 1",
+    "SELECT id, name, username, bio, image, bannerFileId, plan, createdAt FROM \"unitedchat_user\" WHERE username = ? COLLATE NOCASE AND status = 'active' LIMIT 1",
   )
     .bind(requested)
     .first<ProfileRow>();

@@ -89,7 +89,7 @@ async function handle({ request, params, context }: Route.LoaderArgs | Route.Act
       if (space.requireOwnerApproval === 1) {
         // Cheap rate limit: no more than 5 pending requests per minute/user.
         const recent = await env.DB.prepare(
-          "SELECT COUNT(*) AS n FROM \"groupSpaceJoinRequest\" WHERE \"applicantUserId\" = ? AND \"createdAt\" > ?",
+          "SELECT COUNT(*) AS n FROM \"unitedchat_groupSpaceJoinRequest\" WHERE \"applicantUserId\" = ? AND \"createdAt\" > ?",
         )
           .bind(me, new Date(Date.now() - 60_000).toISOString().replace("T", " ").slice(0, 19))
           .first<{ n: number }>();
@@ -100,7 +100,7 @@ async function handle({ request, params, context }: Route.LoaderArgs | Route.Act
           );
         }
         const stale = await env.DB.prepare(
-          "SELECT \"status\",\"requestId\" FROM \"groupSpaceJoinRequest\" WHERE \"groupId\" = ? AND \"applicantUserId\" = ? AND \"status\" IN ('pending','approved','rejected') ORDER BY \"createdAt\" DESC LIMIT 1",
+          "SELECT \"status\",\"requestId\" FROM \"unitedchat_groupSpaceJoinRequest\" WHERE \"groupId\" = ? AND \"applicantUserId\" = ? AND \"status\" IN ('pending','approved','rejected') ORDER BY \"createdAt\" DESC LIMIT 1",
         )
           .bind(groupId, me)
           .first<{ status: string; requestId: string }>();
@@ -116,7 +116,7 @@ async function handle({ request, params, context }: Route.LoaderArgs | Route.Act
         const requestId = crypto.randomUUID();
         try {
           await env.DB.prepare(
-            'INSERT INTO "groupSpaceJoinRequest" ("requestId","groupId","applicantUserId","status","createdAt") VALUES (?, ?, ?, ?, ?)',
+            'INSERT INTO "unitedchat_groupSpaceJoinRequest" ("requestId","groupId","applicantUserId","status","createdAt") VALUES (?, ?, ?, ?, ?)',
           )
             .bind(requestId, groupId, me, "pending", now)
             .run();
@@ -130,10 +130,10 @@ async function handle({ request, params, context }: Route.LoaderArgs | Route.Act
       // Approval OFF — direct join, idempotent; rejoin awakens an old row.
       await env.DB.batch([
         env.DB.prepare(
-          'INSERT INTO "groupSpaceMember" ("groupId","userId","role","status","joinedAt") VALUES (?, ?, \'member\', \'active\', ?) ON CONFLICT("groupId","userId") DO UPDATE SET "status" = \'active\', "role" = \'member\', "joinedAt" = ?',
+          'INSERT INTO "unitedchat_groupSpaceMember" ("groupId","userId","role","status","joinedAt") VALUES (?, ?, \'member\', \'active\', ?) ON CONFLICT("groupId","userId") DO UPDATE SET "status" = \'active\', "role" = \'member\', "joinedAt" = ?',
         ).bind(groupId, me, now, now),
         env.DB.prepare(
-          'UPDATE "groupSpace" SET "updatedAt" = ? WHERE "groupId" = ?',
+          'UPDATE "unitedchat_groupSpace" SET "updatedAt" = ? WHERE "groupId" = ?',
         ).bind(now, groupId),
       ]);
       return Response.json({ ok: true, membership: "member", role: "member" });
@@ -142,7 +142,7 @@ async function handle({ request, params, context }: Route.LoaderArgs | Route.Act
     if (request.method === "DELETE") {
       // Cancel my pending request.
       await env.DB.prepare(
-        "DELETE FROM \"groupSpaceJoinRequest\" WHERE \"groupId\" = ? AND \"applicantUserId\" = ? AND \"status\" = 'pending'",
+        "DELETE FROM \"unitedchat_groupSpaceJoinRequest\" WHERE \"groupId\" = ? AND \"applicantUserId\" = ? AND \"status\" = 'pending'",
       )
         .bind(groupId, me)
         .run();
@@ -166,10 +166,10 @@ async function handle({ request, params, context }: Route.LoaderArgs | Route.Act
     const now = new Date().toISOString().replace("T", " ").slice(0, 19);
     await env.DB.batch([
       env.DB.prepare(
-        "UPDATE \"groupSpaceMember\" SET \"status\" = 'left' WHERE \"groupId\" = ? AND \"userId\" = ?",
+        "UPDATE \"unitedchat_groupSpaceMember\" SET \"status\" = 'left' WHERE \"groupId\" = ? AND \"userId\" = ?",
       ).bind(groupId, me),
       env.DB.prepare(
-        'UPDATE "groupSpace" SET "updatedAt" = ? WHERE "groupId" = ?',
+        'UPDATE "unitedchat_groupSpace" SET "updatedAt" = ? WHERE "groupId" = ?',
       ).bind(now, groupId),
     ]);
     await audit(env, me, "space.leave", groupId, "member left");
@@ -200,7 +200,7 @@ async function handle({ request, params, context }: Route.LoaderArgs | Route.Act
     }
     // One owned Group Space per account — the receiver must have a free slot.
     const targetOwned = await env.DB.prepare(
-      "SELECT COUNT(*) AS n FROM \"groupSpace\" WHERE \"ownerUserId\" = ? AND \"status\" IN ('active','suspended')",
+      "SELECT COUNT(*) AS n FROM \"unitedchat_groupSpace\" WHERE \"ownerUserId\" = ? AND \"status\" IN ('active','suspended')",
     )
       .bind(nextOwner)
       .first<{ n: number }>();
@@ -213,13 +213,13 @@ async function handle({ request, params, context }: Route.LoaderArgs | Route.Act
     const now = new Date().toISOString().replace("T", " ").slice(0, 19);
     await env.DB.batch([
       env.DB.prepare(
-        'UPDATE "groupSpace" SET "ownerUserId" = ?, "updatedAt" = ? WHERE "groupId" = ?',
+        'UPDATE "unitedchat_groupSpace" SET "ownerUserId" = ?, "updatedAt" = ? WHERE "groupId" = ?',
       ).bind(nextOwner, now, groupId),
       env.DB.prepare(
-        'UPDATE "groupSpaceMember" SET "role" = ? WHERE "groupId" = ? AND "userId" = ?',
+        'UPDATE "unitedchat_groupSpaceMember" SET "role" = ? WHERE "groupId" = ? AND "userId" = ?',
       ).bind("owner", groupId, nextOwner),
       env.DB.prepare(
-        'UPDATE "groupSpaceMember" SET "role" = ? WHERE "groupId" = ? AND "userId" = ?',
+        'UPDATE "unitedchat_groupSpaceMember" SET "role" = ? WHERE "groupId" = ? AND "userId" = ?',
       ).bind("admin", groupId, me),
     ]);
     await audit(env, me, "space.transfer", groupId, `owner → ${nextOwner}`);
@@ -237,7 +237,7 @@ async function handle({ request, params, context }: Route.LoaderArgs | Route.Act
     if (request.method === "GET") {
       const rows = await env.DB.prepare(
         `SELECT r."requestId", r."status", r."createdAt", u."id" AS userId, u."username", u."name"
-           FROM "groupSpaceJoinRequest" AS r JOIN "user" AS u ON u."id" = r."applicantUserId"
+           FROM "unitedchat_groupSpaceJoinRequest" AS r JOIN "unitedchat_user" AS u ON u."id" = r."applicantUserId"
           WHERE r."groupId" = ? AND r."status" = 'pending'
           ORDER BY r."createdAt" ASC LIMIT 100`,
       )
@@ -279,24 +279,24 @@ async function handle({ request, params, context }: Route.LoaderArgs | Route.Act
     const now = new Date().toISOString().replace("T", " ").slice(0, 19);
     const batch = [
       env.DB.prepare(
-        "UPDATE \"groupSpaceJoinRequest\" SET \"status\" = ?, \"processedAt\" = ?, \"processedByUserId\" = ? WHERE \"requestId\" = ? AND \"groupId\" = ? AND \"status\" = 'pending'",
+        "UPDATE \"unitedchat_groupSpaceJoinRequest\" SET \"status\" = ?, \"processedAt\" = ?, \"processedByUserId\" = ? WHERE \"requestId\" = ? AND \"groupId\" = ? AND \"status\" = 'pending'",
       ).bind(next, now, me, requestId, groupId),
     ];
     if (decision === "approve") {
       // Applicant = userId of the request row → create membership exactly once.
       const applicant = await env.DB.prepare(
-        'SELECT "applicantUserId" FROM "groupSpaceJoinRequest" WHERE "requestId" = ? LIMIT 1',
+        'SELECT "applicantUserId" FROM "unitedchat_groupSpaceJoinRequest" WHERE "requestId" = ? LIMIT 1',
       )
         .bind(requestId)
         .first<{ applicantUserId: string }>();
       if (applicant) {
         batch.push(
           env.DB.prepare(
-            'INSERT INTO "groupSpaceMember" ("groupId","userId","role","status","joinedAt") VALUES (?, ?, \'member\', \'active\', ?) ON CONFLICT("groupId","userId") DO UPDATE SET "status" = \'active\', "role" = \'member\'',
+            'INSERT INTO "unitedchat_groupSpaceMember" ("groupId","userId","role","status","joinedAt") VALUES (?, ?, \'member\', \'active\', ?) ON CONFLICT("groupId","userId") DO UPDATE SET "status" = \'active\', "role" = \'member\'',
           ).bind(groupId, applicant.applicantUserId, now),
         );
         batch.push(
-          env.DB.prepare('UPDATE "groupSpace" SET "updatedAt" = ? WHERE "groupId" = ?').bind(
+          env.DB.prepare('UPDATE "unitedchat_groupSpace" SET "updatedAt" = ? WHERE "groupId" = ?').bind(
             now,
             groupId,
           ),
@@ -305,7 +305,7 @@ async function handle({ request, params, context }: Route.LoaderArgs | Route.Act
     }
     const results = await env.DB.batch(batch);
     const updated = await env.DB.prepare(
-      'SELECT "status" FROM "groupSpaceJoinRequest" WHERE "requestId" = ? LIMIT 1',
+      'SELECT "status" FROM "unitedchat_groupSpaceJoinRequest" WHERE "requestId" = ? LIMIT 1',
     )
       .bind(requestId)
       .first<{ status: string }>();
@@ -332,7 +332,7 @@ async function handle({ request, params, context }: Route.LoaderArgs | Route.Act
     }
     const rows = await env.DB.prepare(
       `SELECT m."userId", m."role", m."joinedAt", u."username", u."name", u."image", u."bannerFileId", u."plan"
-         FROM "groupSpaceMember" AS m JOIN "user" AS u ON u."id" = m."userId"
+         FROM "unitedchat_groupSpaceMember" AS m JOIN "unitedchat_user" AS u ON u."id" = m."userId"
         WHERE m."groupId" = ? AND m."status" = 'active'
         ORDER BY CASE m."role" WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END,
                  m."joinedAt" ASC LIMIT 500`,
@@ -384,10 +384,10 @@ async function handle({ request, params, context }: Route.LoaderArgs | Route.Act
     const now = new Date().toISOString().replace("T", " ").slice(0, 19);
     await env.DB.batch([
       env.DB.prepare(
-        'UPDATE "groupSpaceMember" SET "role" = ? WHERE "groupId" = ? AND "userId" = ?',
+        'UPDATE "unitedchat_groupSpaceMember" SET "role" = ? WHERE "groupId" = ? AND "userId" = ?',
       ).bind(role, groupId, target),
       env.DB.prepare(
-        'UPDATE "groupSpace" SET "updatedAt" = ? WHERE "groupId" = ?',
+        'UPDATE "unitedchat_groupSpace" SET "updatedAt" = ? WHERE "groupId" = ?',
       ).bind(now, groupId),
     ]);
     await audit(env, me, "space.role", groupId, `${target} → ${role}`);
@@ -420,10 +420,10 @@ async function handle({ request, params, context }: Route.LoaderArgs | Route.Act
     const now = new Date().toISOString().replace("T", " ").slice(0, 19);
     await env.DB.batch([
       env.DB.prepare(
-        "UPDATE \"groupSpaceMember\" SET \"status\" = 'removed' WHERE \"groupId\" = ? AND \"userId\" = ?",
+        "UPDATE \"unitedchat_groupSpaceMember\" SET \"status\" = 'removed' WHERE \"groupId\" = ? AND \"userId\" = ?",
       ).bind(groupId, target),
       env.DB.prepare(
-        'UPDATE "groupSpace" SET "updatedAt" = ? WHERE "groupId" = ?',
+        'UPDATE "unitedchat_groupSpace" SET "updatedAt" = ? WHERE "groupId" = ?',
       ).bind(now, groupId),
     ]);
     await audit(env, me, "space.remove", groupId, target);
@@ -455,7 +455,7 @@ async function handle({ request, params, context }: Route.LoaderArgs | Route.Act
       if (senderIds.length > 0) {
         const placeholders = senderIds.map(() => "?").join(",");
         const rows = await env.DB.prepare(
-          `SELECT "id", "username", "name" FROM "user" WHERE id IN (${placeholders})`,
+          `SELECT "id", "username", "name" FROM "unitedchat_user" WHERE id IN (${placeholders})`,
         )
           .bind(...senderIds)
           .all<{ id: string; username: string; name: string }>();
@@ -483,7 +483,7 @@ async function handle({ request, params, context }: Route.LoaderArgs | Route.Act
     if (rest === "messages/read" && request.method === "PUT") {
       const now = new Date().toISOString().replace("T", " ").slice(0, 19);
       await env.DB.prepare(
-        'UPDATE "groupSpaceMember" SET "lastReadAt" = ? WHERE "groupId" = ? AND "userId" = ?',
+        'UPDATE "unitedchat_groupSpaceMember" SET "lastReadAt" = ? WHERE "groupId" = ? AND "userId" = ?',
       )
         .bind(now, groupId, me)
         .run();
@@ -553,7 +553,7 @@ async function handle({ request, params, context }: Route.LoaderArgs | Route.Act
 
       if (attachmentId) {
         const fileRow = await env.DB.prepare(
-          'SELECT "id","ownerId","name","mimeType","kind","size","status" FROM "file" WHERE "id" = ? LIMIT 1',
+          'SELECT "id","ownerId","name","mimeType","kind","size","status" FROM "unitedchat_file" WHERE "id" = ? LIMIT 1',
         )
           .bind(attachmentId)
           .first<{
@@ -572,7 +572,7 @@ async function handle({ request, params, context }: Route.LoaderArgs | Route.Act
           return Response.json({ error: "You can only attach your own files." }, { status: 403 });
         }
         await env.DB.prepare(
-          'INSERT OR IGNORE INTO "fileShare" ("fileId","conversationId") VALUES (?, ?)',
+          'INSERT OR IGNORE INTO "unitedchat_fileShare" ("fileId","conversationId") VALUES (?, ?)',
         )
           .bind(attachmentId, space.conversationId)
           .run();
@@ -608,7 +608,7 @@ async function handle({ request, params, context }: Route.LoaderArgs | Route.Act
       }
 
       await env.DB.prepare(
-        'UPDATE "groupSpace" SET "updatedAt" = ? WHERE "groupId" = ?',
+        'UPDATE "unitedchat_groupSpace" SET "updatedAt" = ? WHERE "groupId" = ?',
       )
         .bind(new Date().toISOString().replace("T", " ").slice(0, 19), groupId)
         .run();
