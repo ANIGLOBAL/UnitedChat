@@ -194,6 +194,8 @@ export type Conversation = {
   kind: string;
   title: string | null;
   participants: Participant[];
+  group?: GroupMeta | null;
+  role?: GroupRole;
   unread: boolean;
   lastMessage: {
     body: string;
@@ -211,23 +213,13 @@ export type ConversationDetail = {
   kind: string;
   title: string | null;
   participants: Participant[];
+  group?: GroupMeta | null;
   messages: Message[];
 };
 
-export type SpaceSummary = {
-  groupId: string;
-  displayName: string;
-  description: string | null;
-  status: string;
-  requireOwnerApproval: boolean;
-  avatarFileId: string | null;
-  coverFileId: string | null;
-  role: string;
-  lastReadAt: string | null;
-  joinedAt: string;
-};
+export type GroupRole = "owner" | "admin" | "member";
 
-export type SpaceMeta = {
+export type GroupMeta = {
   groupId: string;
   conversationId: string;
   displayName: string;
@@ -239,12 +231,12 @@ export type SpaceMeta = {
   requireOwnerApproval: boolean;
   allowMemberChat: boolean;
   ownerUserId: string;
+  role: GroupRole;
   createdAt: string;
   updatedAt: string;
-  role: string;
 };
 
-export type PublicSpace = {
+export type PublicGroup = {
   groupId: string;
   exists: boolean;
   status: string;
@@ -252,11 +244,11 @@ export type PublicSpace = {
   membership: string;
 };
 
-export type SpaceMember = {
+export type GroupMember = {
   userId: string;
   username: string;
   name: string;
-  role: string;
+  role: GroupRole;
   joinedAt: string;
   avatarFileId: string | null;
   bannerFileId: string | null;
@@ -395,7 +387,7 @@ export function peerOf(conversation: Conversation | ConversationDetail, meId: st
 
 export function conversationName(conversation: Conversation | ConversationDetail, meId: string) {
   if (conversation.kind !== "dm") {
-    return conversation.title || "Nhóm chat";
+    return conversation.group?.displayName || conversation.title || "Nhóm chat";
   }
   const peer = peerOf(conversation, meId);
   return peer?.name || peer?.username || "Tin nhắn";

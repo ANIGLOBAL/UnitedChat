@@ -14,7 +14,7 @@
 		"IMAGE_MAX_BYTES": "20971520",
 		"FILE_MAX_BYTES": "20971520",
 		"B2_DOWNLOAD_TTL_SECONDS": "1800",
-		"ANIGLOBAL_AUTH_URL": "https://aniglobal.github.io/ANIGLOBAL-client/auth/continue",
+		"ANIGLOBAL_AUTH_URL": "https://aniglobal.github.io/Aniglobal/auth/continue",
 		"ANIGLOBAL_CLIENT_ID": "agc_unitedchat",
 		"ANIGLOBAL_TOKEN_URL": "https://sginup-loginsystem.aniviet.workers.dev/api/oauth/token",
 		"ANIGLOBAL_USERINFO_URL": "https://sginup-loginsystem.aniviet.workers.dev/api/oauth/userinfo",

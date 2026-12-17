@@ -92,8 +92,7 @@ export default function SignUp() {
             của riêng bạn.
           </h1>
           <p className="mt-4 max-w-sm text-[14px] leading-relaxed text-indigo-100">
-            Tạo tài khoản miễn phí, mời bạn bè vào nhóm và biến ý tưởng thành không gian trò chuyện
-            sống động.
+            Tạo tài khoản miễn phí, mời bạn bè vào nhóm và bắt đầu trò chuyện ngay.
           </p>
           <div className="mt-8 grid gap-3 text-[13px] text-indigo-50">
             <p className="flex items-center gap-2.5">
@@ -116,7 +115,7 @@ export default function SignUp() {
         </div>
         <h2 className="text-2xl font-black text-slate-900 dark:text-white">Tạo tài khoản</h2>
         <p className="mt-1 text-[13px] text-slate-500 dark:text-slate-400">
-          Một tài khoản dùng cho tin nhắn, nhóm và không gian.
+          Một tài khoản dùng cho tin nhắn riêng và nhóm chat.
         </p>
 
         <div className="mt-6 space-y-4">

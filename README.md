@@ -1,6 +1,6 @@
 # UnitedChat
 
-Hợp nhất ChatIndex + ChatSpace thành một sản phẩm: **UI SPA React Router** tĩnh trên GitHub Pages và **API Cloudflare Worker** (D1, Durable Objects, B2, Better Auth).
+Hợp nhất ChatIndex + ChatSpace thành một sản phẩm: **UI SPA React Router** tĩnh trên GitHub Pages và **API Cloudflare Worker** (D1, Durable Objects, B2, Better Auth). Nhóm chat dùng chung mô hình hội thoại chuẩn; ChatSpace cũ chỉ còn tương thích qua API/route legacy.
 
 ```
 UnitedChat/
@@ -92,6 +92,16 @@ npm run build
 
 `scripts/write-index.mjs` dựng lại `index.html` + `404.html` với đúng prefix; router tự nhận basename từ URL của asset nên không cần sửa code khi đổi path.
 
+## Meeting (Jitsi)
+
+- Meeting dùng Jitsi công khai (`meet.jit.si`) qua IFrame API, bọc trong Media Provider Adapter; Jitsi xử lý media/signaling, UnitedChat quản lý quyền, host, thành viên, trạng thái và giới hạn.
+- API: `GET/POST /api/conversations/:id/meeting`; `POST .../join`, `.../heartbeat`, `.../leave`, `.../end`; `POST .../participants/:userId/mute` và `.../participants/:userId/kick`.
+- Giới hạn người tham gia theo gói của host: Free 5, Basic 10, Premium 30. Mỗi conversation chỉ có một Meeting active. Host rời phòng sẽ chuyển cho người còn hoạt động; mất heartbeat quá 90 giây bị coi là rời phòng.
+- Client chỉ nhận `roomName`/`password`/cấu hình media qua session của người tham gia; các API xem trạng thái không trả về các trường này. Chat trong phòng dùng lại tin nhắn của conversation và không có nút xoá tin.
+- Chạy migration `0011_meetings.sql` (`npm run db:migrate:local` hoặc `npm run db:migrate:remote`) trước khi dùng. Bảng mới: `unitedchat_meeting`, `unitedchat_meetingParticipant`; partial unique index bảo đảm một Meeting active mỗi conversation.
+- Cần `SESSION_SIGNING_SECRET` và `CONVERSATION_KEY_ENCRYPTION_KEY` (32-128 ký tự hex) trong secret; thiếu một trong hai sẽ lỗi khi tạo/băm khoá hội thoại.
+- **Giới hạn Jitsi công khai:** khi kiểm thử không có moderator đăng nhập, `meet.jit.si` không cho bắt đầu phòng mới và hiển thị yêu cầu đăng nhập để trở thành moderator. Chưa xác minh được giới hạn 95 phút hay bảo vệ phòng chỉ bằng link trên môi trường live; cần tài khoản moderator hợp lệ hoặc cân nhắc provider khác nếu cần các bảo đảm đó.
+
 ## Kiểm tra
 
 ```powershell
@@ -103,4 +113,8 @@ cd ..\ui; npm run typecheck; npm run build
 
 - Client **không gửi tin qua WebSocket**; WS chỉ nhận broadcast. Mọi thao tác gửi/sửa/xoá đi qua REST để kiểm tra quyền.
 - File/ảnh tải qua `GET /api/files/:id` cần session cookie; ảnh cross-origin dựa trên cookie `SameSite=None; Secure`.
-- Space Free/Basic/Premium lần lượt 1/2/3 space; admin không giới hạn. Chỉ Owner được chuyển quyền sở hữu và người nhận phải chưa sở hữu space nào.
+- Nhóm chat dùng mô hình hội thoại chuẩn: `unitedchat_conversation` (`kind='group'`), thành viên/quyền (`owner`, `admin`, `member`) trong `unitedchat_conversationParticipant`, metadata riêng trong `unitedchat_groupSpace`. DM vẫn là `kind='dm'`.
+- Nhóm mới nhận Group ID dạng `grp-<hex>`; Group ID của Space đã migrate được giữ nguyên. `/api/groups/*` là API chuẩn, `/api/spaces/*` là wrapper tương thích; link legacy `/groups/:groupId` vẫn hoạt động.
+- Duyệt thành viên bật/tắt bằng `requireOwnerApproval`; khi tắt, người dùng vào nhóm ngay và yêu cầu chờ cũ (nếu có) được đánh dấu đã duyệt khi họ vào trực tiếp. `allowMemberChat=false` chỉ chặn `member` gửi tin; nhóm bị tạm ngưng vẫn đọc được nhưng không gửi tin, vào nhóm hay duyệt thành viên.
+- Hạn mức nhóm theo gói Free/Basic/Premium lần lượt 1/2/3 nhóm sở hữu; admin không giới hạn. Chỉ Owner được chuyển quyền sở hữu và người nhận không được vượt hạn mức. Xoá nhóm sẽ xoá conversation, thành viên, yêu cầu tham gia, Meeting và metadata liên quan, sau đó purge toàn bộ storage của `ConversationRoomDO` (đóng WebSocket đang mở bằng mã 1000).
+- Migration `0010_unify_group_chat.sql` chuyển Space cũ sang nhóm chuẩn, giữ metadata/role/yêu cầu chờ và gộp công tắc tạo nhóm; `0011_meetings.sql` thêm schema Meeting.

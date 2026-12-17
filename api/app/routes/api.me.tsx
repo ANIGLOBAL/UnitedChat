@@ -2,6 +2,7 @@ import { authErrorMessage, createAuth, getSession } from "../lib/auth.server";
 import { createMediaToken } from "../lib/media-token.server";
 import { verifyPassword } from "better-auth/crypto";
 import { b2DeleteFileVersion } from "../lib/b2.server";
+import { deleteOwnedGroupsForUser } from "../lib/group.server";
 import type { AppEnv } from "../lib/env";
 import { envContext } from "../lib/env-context";
 import type { Route } from "./+types/api.me";
@@ -248,6 +249,10 @@ async function handle({ request, context }: Route.LoaderArgs | Route.ActionArgs)
         );
       }
     }
+
+    // Groups owned by this account must be removed explicitly; user deletion
+    // alone would cascade only the metadata row and orphan conversations.
+    await deleteOwnedGroupsForUser(env, session.user.id);
 
     // Best-effort removal of owned files on B2 (D1 rows cascade).
     try {

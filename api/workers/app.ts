@@ -92,17 +92,6 @@ function securityHeaders(request: Request, response: Response, env: AppEnv) {
   });
 }
 
-async function isSpaceMember(env: AppEnv, conversationId: string, userId: string) {
-  // Group Space rooms authorize through groupSpaceMember; the chat pipeline
-  // stays conversation-agnostic (PROJECT_SPEC_2.md §9.3).
-  const row = await env.DB.prepare(
-    "SELECT 1 AS ok FROM \"unitedchat_groupSpace\" AS g JOIN \"unitedchat_groupSpaceMember\" AS m ON m.\"groupId\" = g.\"groupId\" WHERE g.\"conversationId\" = ? AND m.\"userId\" = ? AND m.\"status\" = 'active' AND g.\"status\" = 'active' LIMIT 1",
-  )
-    .bind(conversationId, userId)
-    .first<{ ok: number }>();
-  return row !== null;
-}
-
 export default {
   async fetch(request, env, ctx) {
     const appEnv = env as unknown as AppEnv;
@@ -149,10 +138,7 @@ export default {
         return new Response("Sign in first.", { status: 401 });
       }
       const conversationId = wsMatch[1];
-      if (
-        !(await isParticipantDb(appEnv, conversationId, me)) &&
-        !(await isSpaceMember(appEnv, conversationId, me))
-      ) {
+      if (!(await isParticipantDb(appEnv, conversationId, me))) {
         return new Response("Not found.", { status: 404 });
       }
 

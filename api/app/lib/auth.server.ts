@@ -127,7 +127,7 @@ function buildAuth(env: AppEnv) {
             clientSecret: env.ANIGLOBAL_CLIENT_SECRET,
             authorizationUrl:
               env.ANIGLOBAL_AUTH_URL ??
-              "https://aniglobal.github.io/ANIGLOBAL-client/auth/continue",
+              "https://aniglobal.github.io/Aniglobal/auth/continue",
             tokenUrl:
               env.ANIGLOBAL_TOKEN_URL ??
               "https://sginup-loginsystem.aniviet.workers.dev/api/oauth/token",

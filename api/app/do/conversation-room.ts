@@ -17,6 +17,16 @@ type StoredMessage = {
   deletedAt: string | null;
 };
 
+type PurgeMarker = {
+  conversationId: string;
+  purgedAt: string;
+};
+
+const ROOM_ID_KEY = "__room_conversation_id__";
+const PURGED_KEY = "__purged__";
+const DELETED_CONVERSATION_ERROR = "Conversation has been deleted.";
+const ROOM_MISMATCH_ERROR = "Conversation room mismatch.";
+
 /** Attachment metadata carried by a message (file ID reference only). */
 export type MessageAttachment = {
   id: string;
@@ -45,6 +55,18 @@ export class ConversationRoomDO extends DurableObject<AppEnv> {
 
   constructor(ctx: DurableObjectState, env: AppEnv) {
     super(ctx, env);
+  }
+
+  private async ensureActive(conversationId: string): Promise<void> {
+    const [marker, roomId] = await Promise.all([
+      this.ctx.storage.get<PurgeMarker>(PURGED_KEY),
+      this.ctx.storage.get<string>(ROOM_ID_KEY),
+    ]);
+    if (marker) throw new Error(DELETED_CONVERSATION_ERROR);
+    if (roomId && roomId !== conversationId) {
+      throw new Error(ROOM_MISMATCH_ERROR);
+    }
+    if (!roomId) await this.ctx.storage.put(ROOM_ID_KEY, conversationId);
   }
 
   private ready(): Promise<void> {
@@ -157,6 +179,17 @@ export class ConversationRoomDO extends DurableObject<AppEnv> {
     // in the ?c= query; it is validated by the calling route before upgrade.
     if (request.headers.get("Upgrade")?.toLowerCase() === "websocket") {
       const conversationId = new URL(request.url).searchParams.get("c") ?? "";
+      const [marker, roomId] = await Promise.all([
+        this.ctx.storage.get<PurgeMarker>(PURGED_KEY),
+        this.ctx.storage.get<string>(ROOM_ID_KEY),
+      ]);
+      if (marker) {
+        return new Response(DELETED_CONVERSATION_ERROR, { status: 410 });
+      }
+      if (!conversationId || (roomId && roomId !== conversationId)) {
+        return new Response(ROOM_MISMATCH_ERROR, { status: 404 });
+      }
+      if (!roomId) await this.ctx.storage.put(ROOM_ID_KEY, conversationId);
       const pair = new WebSocketPair();
       const [client, server] = Object.values(pair);
       this.ctx.acceptWebSocket(server);
@@ -182,6 +215,7 @@ export class ConversationRoomDO extends DurableObject<AppEnv> {
     senderUsername?: string,
     attachment?: MessageAttachment | null,
   ): Promise<{ seq: number; body: string; attachment: MessageAttachment | null }> {
+    await this.ensureActive(conversationId);
     await this.ready();
     const encryptKey = await this.key(conversationId);
     const bodyCipher = await sealMessageBody(encryptKey, body);
@@ -224,6 +258,7 @@ export class ConversationRoomDO extends DurableObject<AppEnv> {
     limit: number,
     viewerId = "",
   ): Promise<PublicMessage[]> {
+    await this.ensureActive(conversationId);
     await this.ready();
     const decryptKey = await this.key(conversationId);
     const rows = viewerId
@@ -254,6 +289,7 @@ export class ConversationRoomDO extends DurableObject<AppEnv> {
 
   /** Latest message preview for the D1 inbox listing. */
   async latest(conversationId: string, viewerId = ""): Promise<PublicMessage | null> {
+    await this.ensureActive(conversationId);
     await this.ready();
     const decryptKey = await this.key(conversationId);
     const rows = viewerId
@@ -288,6 +324,7 @@ export class ConversationRoomDO extends DurableObject<AppEnv> {
     userId: string,
     scope: "me" | "everyone",
   ): Promise<{ ok: boolean; error?: string }> {
+    await this.ensureActive(conversationId);
     await this.ready();
     const row = this.ctx.storage.sql
       .exec(
@@ -331,11 +368,53 @@ export class ConversationRoomDO extends DurableObject<AppEnv> {
 
   /** Number of stored messages after `afterSeq` (for unread counters). */
   async countAfter(conversationId: string, afterSeq: number): Promise<number> {
+    await this.ensureActive(conversationId);
     await this.ready();
     const rows = this.ctx.storage.sql
       .exec(`SELECT COUNT(*) AS n FROM messages WHERE seq > ?`, afterSeq)
       .toArray();
     return Number((rows[0] as { n: number | bigint } | undefined)?.n ?? 0);
+  }
+
+  async purge(conversationId: string): Promise<{
+    ok: boolean;
+    alreadyPurged?: boolean;
+    error?: string;
+  }> {
+    if (!conversationId) {
+      return { ok: false, error: "Conversation id is required." };
+    }
+    const [marker, roomId] = await Promise.all([
+      this.ctx.storage.get<PurgeMarker>(PURGED_KEY),
+      this.ctx.storage.get<string>(ROOM_ID_KEY),
+    ]);
+    if (marker) {
+      if (marker.conversationId !== conversationId) {
+        return { ok: false, error: ROOM_MISMATCH_ERROR };
+      }
+      return { ok: true, alreadyPurged: true };
+    }
+    if (roomId && roomId !== conversationId) {
+      return { ok: false, error: ROOM_MISMATCH_ERROR };
+    }
+
+    for (const socket of this.ctx.getWebSockets()) {
+      try {
+        socket.close(1000, "Conversation deleted");
+      } catch {
+        // Already closing; nothing left to do for this socket.
+      }
+    }
+
+    await this.ctx.storage.deleteAll();
+    await this.ctx.storage.put(PURGED_KEY, {
+      conversationId,
+      purgedAt: new Date().toISOString(),
+    } satisfies PurgeMarker);
+    this.contentKey = null;
+    this.contentKeyFor = null;
+    this.schemaReady = null;
+    return { ok: true };
   }
 
   private broadcast(payload: unknown): void {

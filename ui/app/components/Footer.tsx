@@ -10,7 +10,7 @@ export function Footer() {
           <Logo size={20} />
           <span>
             <span className="font-bold text-slate-700 dark:text-slate-200">UnitedChat</span> — trò
-            chuyện, nhóm và không gian riêng.
+            chuyện riêng và nhóm chat.
           </span>
         </div>
         <div className="flex items-center gap-4">

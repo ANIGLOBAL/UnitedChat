@@ -1,9 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useParams } from "react-router";
+import { Link, useNavigate, useParams } from "react-router";
 
 import { Composer, MessageList } from "~/components/chat";
-import { Chat, ChevronLeft, Users } from "~/components/icons";
-import { Avatar, EmptyState, Spinner, useToast } from "~/components/ui";
+import { GroupManagerModal } from "~/components/GroupManagerModal";
+import { MeetingHub } from "~/components/MeetingHub";
+import { MeetingOverlay } from "~/components/MeetingOverlay";
+import {
+  Chat,
+  ChevronLeft,
+  Settings,
+  Users,
+} from "~/components/icons";
+import {
+  Avatar,
+  EmptyState,
+  IconButton,
+  Spinner,
+  useToast,
+} from "~/components/ui";
 import {
   api,
   conversationName,
@@ -15,9 +29,11 @@ import {
   type MessageDeleteScope,
 } from "~/lib/api";
 import { useAuth } from "~/lib/auth";
+import type { MeetingSessionResponse } from "~/lib/meeting";
 
 export default function MessageThread() {
   const { id = "" } = useParams();
+  const navigate = useNavigate();
   const { user } = useAuth();
   const toast = useToast();
   const [detail, setDetail] = useState<ConversationDetail | null>(null);
@@ -25,8 +41,24 @@ export default function MessageThread() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [online, setOnline] = useState(false);
+  const [groupModal, setGroupModal] = useState<"info" | "members" | "requests" | null>(
+    null,
+  );
+  const [meetingSession, setMeetingSession] = useState<MeetingSessionResponse | null>(
+    null,
+  );
+  const [meetingRevision, setMeetingRevision] = useState(0);
   const lastSeq = useRef(0);
   const meId = user?.id ?? "";
+
+  const handleMeetingStateChanged = useCallback(() => {
+    setMeetingRevision((current) => current + 1);
+  }, []);
+
+  const handleMeetingClosed = useCallback(() => {
+    setMeetingSession(null);
+    setMeetingRevision((current) => current + 1);
+  }, []);
 
   const append = useCallback((message: Message) => {
     setMessages((current) => {
@@ -70,6 +102,8 @@ export default function MessageThread() {
     setMessages([]);
     setDetail(null);
     setError(null);
+    setGroupModal(null);
+    setMeetingSession(null);
     setLoading(true);
     lastSeq.current = 0;
     void load(false);
@@ -248,6 +282,21 @@ export default function MessageThread() {
 
   const title = conversationName(detail, meId);
   const isGroup = detail.kind !== "dm";
+  const group = detail.group ?? null;
+  const suspended = group?.status === "suspended";
+  const chatDisabledReason = suspended
+    ? "Nhóm đang tạm ngừng nên không thể gửi tin."
+    : group && !group.allowMemberChat && group.role === "member"
+      ? "Owner đang tắt quyền nhắn tin cho thành viên. Chỉ Owner/Admin được gửi."
+      : null;
+  const chatBlocked = chatDisabledReason !== null;
+  const roleLabel = group
+    ? group.role === "owner"
+      ? "Owner"
+      : group.role === "admin"
+        ? "Admin"
+        : "Member"
+    : "";
 
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col">
@@ -259,37 +308,94 @@ export default function MessageThread() {
         >
           <ChevronLeft size={18} />
         </Link>
-        <Avatar
-          name={title}
-          fileId={peer?.image}
-          size="md"
-          online={!isGroup && online}
-        />
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5">
-            {peer?.username && !isGroup ? (
-              <Link
-                to={`/u/${peer.username}`}
-                className="truncate text-[14px] font-extrabold text-slate-900 hover:text-indigo-600 dark:text-white dark:hover:text-indigo-400"
+
+        {isGroup && group ? (
+          <>
+            <button
+              type="button"
+              onClick={() => setGroupModal("info")}
+              className="flex min-w-0 flex-1 items-center gap-2 rounded-lg text-left transition hover:opacity-80"
+              aria-label="Mở thông tin nhóm"
+            >
+              <Avatar name={title} fileId={group.avatarFileId} size="md" />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5">
+                  <p className="truncate text-[14px] font-extrabold text-slate-900 dark:text-white">
+                    {title}
+                  </p>
+                  <Users size={13} className="shrink-0 text-slate-400" />
+                </div>
+                <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">
+                  {detail.participants.length} thành viên · {roleLabel}
+                  {suspended ? " · Tạm ngừng" : ""}
+                </p>
+              </div>
+            </button>
+            {group.role === "owner" ? (
+              <IconButton
+                label="Quản lý nhóm"
+                onClick={() => setGroupModal("info")}
               >
-                {title}
-              </Link>
-            ) : (
-              <p className="truncate text-[14px] font-extrabold text-slate-900 dark:text-white">
-                {title}
+                <Settings size={17} />
+              </IconButton>
+            ) : null}
+            <IconButton
+              label="Thành viên"
+              onClick={() => setGroupModal("members")}
+            >
+              <Users size={17} />
+            </IconButton>
+          </>
+        ) : (
+          <>
+            <Avatar
+              name={title}
+              fileId={peer?.image}
+              size="md"
+              online={!isGroup && online}
+            />
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5">
+                {peer?.username && !isGroup ? (
+                  <Link
+                    to={`/u/${peer.username}`}
+                    className="truncate text-[14px] font-extrabold text-slate-900 hover:text-indigo-600 dark:text-white dark:hover:text-indigo-400"
+                  >
+                    {title}
+                  </Link>
+                ) : (
+                  <p className="truncate text-[14px] font-extrabold text-slate-900 dark:text-white">
+                    {title}
+                  </p>
+                )}
+                {isGroup ? <Users size={13} className="text-slate-400" /> : null}
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                {isGroup
+                  ? `${detail.participants.length} thành viên`
+                  : online
+                    ? "Đang hoạt động"
+                    : "Ngoại tuyến"}
               </p>
-            )}
-            {isGroup ? <Users size={13} className="text-slate-400" /> : null}
-          </div>
-          <p className="text-[11px] text-slate-500 dark:text-slate-400">
-            {isGroup
-              ? `${detail.participants.length} thành viên`
-              : online
-                ? "Đang hoạt động"
-                : "Ngoại tuyến"}
-          </p>
-        </div>
+            </div>
+          </>
+        )}
       </header>
+
+      <MeetingHub
+        conversationId={id}
+        refreshToken={meetingRevision}
+        suspended={suspended}
+        onOpen={setMeetingSession}
+      />
+
+      {isGroup && chatBlocked ? (
+        <p className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-[12px] font-medium text-amber-700 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-300">
+          {suspended
+            ? "Nhóm đang bị tạm ngừng. Bạn vẫn đọc được lịch sử nhưng không thể gửi tin nhắn."
+            : "Owner đang tắt quyền nhắn tin cho thành viên. Chỉ Owner/Admin được gửi tin."}
+        </p>
+      ) : null}
 
       <MessageList
         messages={messages}
@@ -306,7 +412,40 @@ export default function MessageThread() {
         }
       />
 
-      <Composer onSend={send} placeholder={`Nhắn cho ${title}…`} />
+      <Composer
+        onSend={send}
+        disabled={chatBlocked}
+        disabledReason={chatDisabledReason}
+        placeholder={isGroup ? `Nhắn trong ${title}…` : `Nhắn cho ${title}…`}
+      />
+
+      {group ? (
+        <GroupManagerModal
+          open={groupModal !== null}
+          onClose={() => setGroupModal(null)}
+          group={group}
+          initialTab={groupModal ?? "info"}
+          onChanged={() => load(false)}
+          onExit={() => navigate("/")}
+        />
+      ) : null}
+
+      {meetingSession ? (
+        <MeetingOverlay
+          conversationId={id}
+          initialSession={meetingSession}
+          conversationTitle={title}
+          meId={meId}
+          messages={messages}
+          people={detail.participants}
+          showSenderNames={isGroup}
+          chatBlocked={chatBlocked}
+          chatDisabledReason={chatDisabledReason}
+          onSendMessage={send}
+          onClose={handleMeetingClosed}
+          onStateChanged={handleMeetingStateChanged}
+        />
+      ) : null}
     </div>
   );
 }

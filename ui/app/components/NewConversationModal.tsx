@@ -2,33 +2,39 @@ import { useEffect, useState } from "react";
 
 import { api } from "~/lib/api";
 import { Chat, Users } from "./icons";
-import { Button, Modal, inputClass, labelClass, cx } from "./ui";
+import { Button, Modal, Switch, inputClass, labelClass, cx } from "./ui";
 
 export function NewConversationModal({
   open,
   onClose,
   onCreated,
+  initialTab = "dm",
 }: {
   open: boolean;
   onClose: () => void;
   onCreated: (conversationId: string) => void;
+  initialTab?: "dm" | "group";
 }) {
-  const [tab, setTab] = useState<"dm" | "group">("dm");
+  const [tab, setTab] = useState<"dm" | "group">(initialTab);
   const [target, setTarget] = useState("");
   const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [approval, setApproval] = useState(true);
   const [people, setPeople] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (!open) return;
-    setTab("dm");
+    setTab(initialTab);
     setTarget("");
     setTitle("");
+    setDescription("");
+    setApproval(true);
     setPeople("");
     setError(null);
     setBusy(false);
-  }, [open]);
+  }, [open, initialTab]);
 
   async function createDm() {
     const value = target.trim();
@@ -57,23 +63,29 @@ export function NewConversationModal({
   }
 
   async function createGroup() {
-    const usernames = people
-      .split(/[\s,;]+/)
-      .map((value) => value.trim().toLowerCase().replace(/^@/, ""))
-      .filter(Boolean);
-    const unique = [...new Set(usernames)];
-    if (unique.length === 0) {
-      setError("Nhập ít nhất một username thành viên.");
+    const displayName = title.trim();
+    if (!displayName) {
+      setError("Nhập tên nhóm.");
       return;
     }
+    const usernames = [
+      ...new Set(
+        people
+          .split(/[\s,;]+/)
+          .map((value) => value.trim().toLowerCase().replace(/^@/, ""))
+          .filter(Boolean),
+      ),
+    ];
     setBusy(true);
     setError(null);
     const answer = await api<{ conversation: { id: string } }>("/api/conversations", {
       method: "POST",
       body: JSON.stringify({
         kind: "group",
-        title: title.trim() || "Nhóm mới",
-        usernames: unique,
+        displayName,
+        description: description.trim(),
+        requireOwnerApproval: approval,
+        usernames,
       }),
     });
     setBusy(false);
@@ -89,7 +101,7 @@ export function NewConversationModal({
       open={open}
       onClose={onClose}
       title="Cuộc trò chuyện mới"
-      description="Nhắn riêng với một người hoặc bắt đầu nhóm chat."
+      description="Nhắn riêng với một người hoặc tạo nhóm chat."
       footer={
         <>
           <Button variant="secondary" onClick={onClose} disabled={busy}>
@@ -161,23 +173,45 @@ export function NewConversationModal({
               onChange={(event) => setTitle(event.target.value)}
               placeholder="Ví dụ: Nhóm dự án"
               className={inputClass}
+              autoFocus
+            />
+          </div>
+          <div>
+            <label className={labelClass} htmlFor="group-description">
+              Mô tả
+            </label>
+            <textarea
+              id="group-description"
+              value={description}
+              onChange={(event) => setDescription(event.target.value)}
+              placeholder="Giới thiệu ngắn về nhóm (không bắt buộc)"
+              rows={2}
+              className={inputClass}
             />
           </div>
           <div>
             <label className={labelClass} htmlFor="group-people">
-              Thành viên (username)
+              Thành viên ban đầu (không bắt buộc)
             </label>
             <textarea
               id="group-people"
               value={people}
               onChange={(event) => setPeople(event.target.value)}
               placeholder="annguyen, binhle, chi_tran"
-              rows={3}
+              rows={2}
               className={inputClass}
             />
-            <p className="mt-2 text-[12px] text-slate-500 dark:text-slate-400">
-              Cách nhau bằng dấu phẩy, khoảng trắng hoặc xuống dòng.
+            <p className="mt-1.5 text-[12px] text-slate-500 dark:text-slate-400">
+              Có thể tạo nhóm chỉ có bạn, sau đó thêm thành viên trong nhóm.
             </p>
+          </div>
+          <div className="rounded-xl border border-slate-200 p-3.5 dark:border-slate-700">
+            <Switch
+              checked={approval}
+              onChange={setApproval}
+              label="Duyệt thành viên mới"
+              description="Người muốn tham gia cần Owner chấp thuận."
+            />
           </div>
         </div>
       )}

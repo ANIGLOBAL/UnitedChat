@@ -5,7 +5,6 @@ import { NewConversationModal } from "~/components/NewConversationModal";
 import {
   Chat,
   ChevronRight,
-  Hash,
   Plus,
   Search,
   Users,
@@ -25,7 +24,6 @@ import {
   formatRelative,
   peerOf,
   type Conversation,
-  type SpaceSummary,
 } from "~/lib/api";
 import { useAuth } from "~/lib/auth";
 
@@ -34,7 +32,6 @@ export default function MessagesLayout() {
   const location = useLocation();
   const navigate = useNavigate();
   const [conversations, setConversations] = useState<Conversation[]>([]);
-  const [spaces, setSpaces] = useState<SpaceSummary[]>([]);
 
   const [query, setQuery] = useState("");
   const [newOpen, setNewOpen] = useState(false);
@@ -46,13 +43,8 @@ export default function MessagesLayout() {
   const load = useCallback(async () => {
     if (!user) return;
 
-    const [conversationAnswer, spaceAnswer] = await Promise.all([
-      api<{ conversations: Conversation[] }>("/api/conversations"),
-      api<{ spaces: SpaceSummary[] }>("/api/spaces"),
-    ]);
-    if (conversationAnswer.ok) setConversations(conversationAnswer.data.conversations);
-    if (spaceAnswer.ok) setSpaces(spaceAnswer.data.spaces);
-
+    const answer = await api<{ conversations: Conversation[] }>("/api/conversations");
+    if (answer.ok) setConversations(answer.data.conversations);
   }, [user]);
 
   useEffect(() => {
@@ -100,7 +92,7 @@ export default function MessagesLayout() {
             Đăng nhập để nhắn tin
           </h1>
           <p className="mt-2 text-[13px] text-slate-500 dark:text-slate-400">
-            Hộp thư, nhóm và không gian của bạn nằm sau một tài khoản UnitedChat.
+            Hộp thư, nhóm chat và tin nhắn riêng của bạn nằm sau một tài khoản UnitedChat.
           </p>
           <div className="mt-6 flex justify-center gap-2">
             <Link to="/sign-in">
@@ -155,37 +147,6 @@ export default function MessagesLayout() {
               </div>
             </div>
 
-            {spaces.length > 0 ? (
-              <div className="border-y border-slate-100 px-3 py-2.5 dark:border-slate-800">
-                <div className="mb-1.5 flex items-center justify-between">
-                  <p className="text-[10.5px] font-bold uppercase tracking-wide text-slate-400">
-                    Không gian
-                  </p>
-                  <Link
-                    to="/"
-                    className="text-[10.5px] font-semibold text-indigo-600 dark:text-indigo-400"
-                  >
-                    Tất cả
-                  </Link>
-                </div>
-                <div className="uc-scroll flex gap-2 overflow-x-auto pb-1">
-                  {spaces.slice(0, 10).map((space) => (
-                    <Link
-                      key={space.groupId}
-                      to={`/groups/${space.groupId}`}
-                      className="flex w-14 shrink-0 flex-col items-center gap-1"
-                      title={space.displayName}
-                    >
-                      <Avatar name={space.displayName} fileId={space.avatarFileId} size="md" />
-                      <span className="w-full truncate text-center text-[9.5px] font-medium text-slate-500 dark:text-slate-400">
-                        {space.displayName}
-                      </span>
-                    </Link>
-                  ))}
-                </div>
-              </div>
-            ) : null}
-
             <div className="uc-scroll min-h-0 flex-1 overflow-y-auto px-2 py-2">
               {filtered.length === 0 ? (
                 <EmptyState
@@ -223,7 +184,11 @@ export default function MessagesLayout() {
                         >
                           <Avatar
                             name={title}
-                            fileId={conversation.kind === "dm" ? peer?.image : null}
+                            fileId={
+                              conversation.kind === "dm"
+                                ? peer?.image
+                                : conversation.group?.avatarFileId
+                            }
                             size="md"
                           />
                           <div className="min-w-0 flex-1">
@@ -321,11 +286,11 @@ export function ConversationPlaceholder() {
         Chọn một cuộc trò chuyện
       </p>
       <p className="mt-1 max-w-sm text-[12.5px] leading-relaxed text-slate-500 dark:text-slate-400">
-        Hoặc mở không gian nhóm ở thanh bên để xem các cuộc trò chuyện cộng đồng.
+        Hoặc bắt đầu nhắn tin riêng hay tạo nhóm mới từ thanh bên.
       </p>
       <Link to="/" className="mt-5">
-        <Button variant="secondary" size="sm" icon={<Hash size={14} />}>
-          Xem không gian
+        <Button variant="secondary" size="sm">
+          Về trang chủ
         </Button>
       </Link>
     </div>

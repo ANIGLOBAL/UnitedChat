@@ -307,3 +307,49 @@ export const Calendar = (props: IconProps) => (
   </Svg>
 );
 
+export const Mic = (props: IconProps) => (
+  <Svg {...props}>
+    <rect x="9" y="2" width="6" height="11" rx="3" />
+    <path d="M5 10a7 7 0 0 0 14 0M12 17v5M8 22h8" />
+  </Svg>
+);
+
+export const MicOff = (props: IconProps) => (
+  <Svg {...props}>
+    <path d="M9 9v1a3 3 0 0 0 5.1 2.1M15 9.3V5a3 3 0 0 0-5.7-1.3M5 10a7 7 0 0 0 10.8 5.9M19 10a7 7 0 0 1-.8 3.2M12 17v5M8 22h8M3 3l18 18" />
+  </Svg>
+);
+
+export const Video = (props: IconProps) => (
+  <Svg {...props}>
+    <rect x="2" y="6" width="13" height="12" rx="2" />
+    <path d="m15 10 6-3v10l-6-3" />
+  </Svg>
+);
+
+export const VideoOff = (props: IconProps) => (
+  <Svg {...props}>
+    <path d="M10.7 6H13a2 2 0 0 1 2 2v2.3l6-3.3v10l-3.7-2M15 15v1a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h1M3 3l18 18" />
+  </Svg>
+);
+
+export const PhoneOff = (props: IconProps) => (
+  <Svg {...props}>
+    <path d="M10.7 13.3a16 16 0 0 0 3.6 2.6l1.3-1.4a2 2 0 0 1 2.1-.5c1 .4 2.1.7 3.2.8a2 2 0 0 1 1.7 2V20a2 2 0 0 1-2.2 2A19 19 0 0 1 2.1 4.2 2 2 0 0 1 4 2h3.2a2 2 0 0 1 2 1.7c.1 1.1.4 2.2.8 3.2a2 2 0 0 1-.5 2.1l-1.4 1.3c.7 1.1 1.5 2.1 2.6 3Z" />
+    <path d="m2 2 20 20" />
+  </Svg>
+);
+
+export const ScreenShare = (props: IconProps) => (
+  <Svg {...props}>
+    <rect x="2" y="3" width="20" height="14" rx="2" />
+    <path d="M8 21h8M12 17v4M12 7v6M9 10l3-3 3 3" />
+  </Svg>
+);
+
+export const Pin = (props: IconProps) => (
+  <Svg {...props}>
+    <path d="M12 17v5M7 4h10l-1 6 3 3H5l3-3-1-6Z" />
+  </Svg>
+);
+

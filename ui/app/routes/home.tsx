@@ -6,7 +6,6 @@ import {
   ArrowRight,
   Chat,
   ChevronRight,
-  Hash,
   LinkIcon,
   Lock,
   Plus,
@@ -21,7 +20,6 @@ import {
   EmptyState,
   Modal,
   Spinner,
-  Switch,
   inputClass,
   labelClass,
   useToast,
@@ -35,7 +33,7 @@ import {
   initials,
   peerOf,
   type Conversation,
-  type SpaceSummary,
+  type GroupMeta,
 } from "~/lib/api";
 import { useAuth } from "~/lib/auth";
 
@@ -43,26 +41,21 @@ export default function Home() {
   const { user, loading } = useAuth();
   const navigate = useNavigate();
   const toast = useToast();
-  const [spaces, setSpaces] = useState<SpaceSummary[]>([]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [fetching, setFetching] = useState(false);
   const [newChatOpen, setNewChatOpen] = useState(false);
-  const [newSpaceOpen, setNewSpaceOpen] = useState(false);
+  const [newGroupOpen, setNewGroupOpen] = useState(false);
   const [joinOpen, setJoinOpen] = useState(false);
 
   const load = useCallback(async () => {
     if (!user) {
-      setSpaces([]);
       setConversations([]);
       return;
     }
     setFetching(true);
-    const [spaceAnswer, conversationAnswer] = await Promise.all([
-      api<{ spaces: SpaceSummary[] }>("/api/spaces"),
-      api<{ conversations: Conversation[] }>("/api/conversations"),
-    ]);
-    if (spaceAnswer.ok) setSpaces(spaceAnswer.data.spaces);
-    else toast.push(spaceAnswer.error, "error");
+    const conversationAnswer = await api<{ conversations: Conversation[] }>(
+      "/api/conversations",
+    );
     if (conversationAnswer.ok) setConversations(conversationAnswer.data.conversations);
     else toast.push(conversationAnswer.error, "error");
     setFetching(false);
@@ -72,6 +65,15 @@ export default function Home() {
     if (user) void load();
   }, [user, load]);
 
+  const groups = useMemo(
+    () =>
+      conversations.flatMap((conversation) =>
+        conversation.kind === "group" && conversation.group
+          ? [{ conversation, group: conversation.group }]
+          : [],
+      ),
+    [conversations],
+  );
   const unread = useMemo(
     () => conversations.filter((conversation) => conversation.unread).length,
     [conversations],
@@ -102,15 +104,15 @@ export default function Home() {
             Chào, {firstName}
           </h1>
           <p className="mt-1.5 text-[13.5px] text-slate-500 dark:text-slate-400">
-            Tiếp tục cuộc trò chuyện hoặc ghé thăm các không gian của bạn.
+            Tiếp tục cuộc trò chuyện hoặc ghé thăm các nhóm của bạn.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button variant="secondary" icon={<LinkIcon size={16} />} onClick={() => setJoinOpen(true)}>
             Tham gia
           </Button>
-          <Button variant="secondary" icon={<Users size={16} />} onClick={() => setNewSpaceOpen(true)}>
-            Tạo không gian
+          <Button variant="secondary" icon={<Users size={16} />} onClick={() => setNewGroupOpen(true)}>
+            Tạo nhóm
           </Button>
           <Button icon={<Plus size={16} />} onClick={() => setNewChatOpen(true)}>
             Tin nhắn mới
@@ -120,14 +122,14 @@ export default function Home() {
 
       <section className="mt-6 grid gap-3 sm:grid-cols-3">
         <StatCard
-          icon={<Hash size={18} />}
-          label="Không gian"
-          value={String(spaces.length)}
-          hint={spaces.length ? "đang hoạt động" : "chưa có không gian"}
+          icon={<Users size={18} />}
+          label="Nhóm"
+          value={String(groups.length)}
+          hint={groups.length ? "đang tham gia" : "chưa có nhóm"}
         />
         <StatCard
           icon={<Chat size={18} />}
-          label="Tin nhắn"
+          label="Cuộc trò chuyện"
           value={String(conversations.length)}
           hint={unread ? `${unread} chưa đọc` : "đã đọc hết"}
           tone={unread ? "indigo" : "slate"}
@@ -145,10 +147,10 @@ export default function Home() {
           <div className="mb-3 flex items-center justify-between">
             <div>
               <h2 className="text-[16px] font-extrabold text-slate-900 dark:text-white">
-                Không gian của bạn
+                Nhóm của bạn
               </h2>
               <p className="text-[12.5px] text-slate-500 dark:text-slate-400">
-                Nhóm cộng đồng với ảnh bìa, thành viên và quyền riêng tư.
+                Nhóm chat có ảnh bìa, thành viên và quyền kiểm duyệt.
               </p>
             </div>
             <Link
@@ -159,7 +161,7 @@ export default function Home() {
             </Link>
           </div>
 
-          {fetching && spaces.length === 0 ? (
+          {fetching && groups.length === 0 ? (
             <div className="grid gap-3 sm:grid-cols-2">
               {[0, 1].map((key) => (
                 <div
@@ -168,23 +170,23 @@ export default function Home() {
                 />
               ))}
             </div>
-          ) : spaces.length === 0 ? (
+          ) : groups.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-slate-300 bg-white/60 dark:border-slate-700 dark:bg-slate-900/40">
               <EmptyState
-                icon={<Hash size={24} />}
-                title="Chưa có không gian nào"
-                description="Tạo không gian đầu tiên để tụ họp bạn bè, đồng nghiệp hoặc cộng đồng của bạn."
+                icon={<Users size={24} />}
+                title="Chưa có nhóm nào"
+                description="Tạo nhóm đầu tiên để trò chuyện với bạn bè, đồng nghiệp hoặc cộng đồng của bạn."
                 action={
-                  <Button icon={<Plus size={16} />} onClick={() => setNewSpaceOpen(true)}>
-                    Tạo không gian
+                  <Button icon={<Plus size={16} />} onClick={() => setNewGroupOpen(true)}>
+                    Tạo nhóm
                   </Button>
                 }
               />
             </div>
           ) : (
             <div className="grid gap-3 sm:grid-cols-2">
-              {spaces.map((space) => (
-                <SpaceCard key={space.groupId} space={space} />
+              {groups.map(({ conversation, group }) => (
+                <GroupCard key={group.groupId} conversation={conversation} group={group} />
               ))}
             </div>
           )}
@@ -228,7 +230,11 @@ export default function Home() {
                       >
                         <Avatar
                           name={title}
-                          fileId={conversation.kind === "dm" ? peer?.image : null}
+                          fileId={
+                            conversation.kind === "dm"
+                              ? peer?.image
+                              : conversation.group?.avatarFileId
+                          }
                           size="md"
                         />
                         <div className="min-w-0 flex-1">
@@ -289,12 +295,13 @@ export default function Home() {
           navigate(`/messages/${id}`);
         }}
       />
-      <NewSpaceModal
-        open={newSpaceOpen}
-        onClose={() => setNewSpaceOpen(false)}
-        onCreated={(groupId) => {
-          setNewSpaceOpen(false);
-          navigate(`/groups/${groupId}`);
+      <NewConversationModal
+        open={newGroupOpen}
+        initialTab="group"
+        onClose={() => setNewGroupOpen(false)}
+        onCreated={(id) => {
+          setNewGroupOpen(false);
+          navigate(`/messages/${id}`);
         }}
       />
       <JoinModal
@@ -344,46 +351,57 @@ function StatCard({
   );
 }
 
-function SpaceCard({ space }: { space: SpaceSummary }) {
-  const cover = space.coverFileId ? fileUrl(space.coverFileId) : null;
+function GroupCard({
+  group,
+  conversation,
+}: {
+  group: GroupMeta;
+  conversation: Conversation;
+}) {
+  const cover = group.coverFileId ? fileUrl(group.coverFileId) : null;
+  const roleLabel =
+    group.role === "owner" ? "Owner" : group.role === "admin" ? "Admin" : "Member";
   return (
     <Link
-      to={`/groups/${space.groupId}`}
+      to={`/messages/${conversation.id}`}
       className="group relative overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition hover:-translate-y-0.5 hover:shadow-lg dark:border-slate-800 dark:bg-slate-900"
     >
       <div className="relative h-24 overflow-hidden">
         {cover ? (
           <img src={cover} alt="" className="h-full w-full object-cover" loading="lazy" />
         ) : (
-          <div className={`h-full w-full bg-gradient-to-br ${gradientFor(space.displayName)}`} />
+          <div className={`h-full w-full bg-gradient-to-br ${gradientFor(group.displayName)}`} />
         )}
         <div className="absolute inset-0 bg-gradient-to-t from-slate-950/50 to-transparent" />
         <div className="absolute bottom-2.5 left-3">
           <Avatar
-            name={space.displayName}
-            fileId={space.avatarFileId}
+            name={group.displayName}
+            fileId={group.avatarFileId}
             size="lg"
             ring
             className="translate-y-1"
           />
         </div>
         <div className="absolute right-2.5 top-2.5 flex gap-1">
-          {space.status === "suspended" ? <Badge tone="rose">Tạm ngừng</Badge> : null}
-          <Badge tone={space.role === "owner" ? "indigo" : "slate"}>
-            {space.role === "owner" ? "Owner" : space.role === "admin" ? "Admin" : "Member"}
-          </Badge>
+          {group.status === "suspended" ? <Badge tone="rose">Tạm ngừng</Badge> : null}
+          <Badge tone={group.role === "owner" ? "indigo" : "slate"}>{roleLabel}</Badge>
         </div>
       </div>
       <div className="px-3.5 pb-3.5 pt-3">
         <p className="truncate text-[14px] font-extrabold text-slate-900 dark:text-white">
-          {space.displayName}
+          {group.displayName}
         </p>
         <p className="mt-0.5 line-clamp-2 min-h-[32px] text-[12px] leading-relaxed text-slate-500 dark:text-slate-400">
-          {space.description || "Không gian trò chuyện của nhóm."}
+          {group.description || "Nhóm chat của bạn bè, đồng nghiệp hoặc cộng đồng."}
         </p>
         <div className="mt-2 flex items-center justify-between">
           <span className="flex items-center gap-1 text-[11px] font-medium text-slate-400">
-            <Users size={13} /> {space.role === "owner" ? "Bạn quản lý" : "Thành viên"}
+            <Users size={13} />{" "}
+            {group.role === "owner"
+              ? "Bạn quản lý"
+              : group.role === "admin"
+                ? "Bạn là Admin"
+                : "Thành viên"}
           </span>
           <span className="text-[11px] font-semibold text-indigo-600 opacity-0 transition group-hover:opacity-100 dark:text-indigo-400">
             Mở <ChevronRight size={12} className="inline" />
@@ -391,119 +409,6 @@ function SpaceCard({ space }: { space: SpaceSummary }) {
         </div>
       </div>
     </Link>
-  );
-}
-
-function NewSpaceModal({
-  open,
-  onClose,
-  onCreated,
-}: {
-  open: boolean;
-  onClose: () => void;
-  onCreated: (groupId: string) => void;
-}) {
-  const [displayName, setDisplayName] = useState("");
-  const [description, setDescription] = useState("");
-  const [approval, setApproval] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    if (!open) return;
-    setDisplayName("");
-    setDescription("");
-    setApproval(true);
-    setError(null);
-    setBusy(false);
-  }, [open]);
-
-  async function submit() {
-    if (!displayName.trim()) {
-      setError("Nhập tên không gian.");
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    const answer = await api<{ groupSpace: { groupId: string } }>("/api/spaces", {
-      method: "POST",
-      body: JSON.stringify({
-        displayName: displayName.trim(),
-        description: description.trim(),
-        requireOwnerApproval: approval,
-      }),
-    });
-    setBusy(false);
-    if (!answer.ok) {
-      setError(answer.error);
-      return;
-    }
-    onCreated(answer.data.groupSpace.groupId);
-  }
-
-  return (
-    <Modal
-      open={open}
-      onClose={onClose}
-      title="Tạo không gian"
-      description="Không gian nhóm có ảnh bìa, thành viên và quyền kiểm duyệt riêng."
-      footer={
-        <>
-          <Button variant="secondary" onClick={onClose} disabled={busy}>
-            Huỷ
-          </Button>
-          <Button loading={busy} onClick={() => void submit()}>
-            Tạo không gian
-          </Button>
-        </>
-      }
-    >
-      <div className="space-y-4">
-        <div>
-          <label className={labelClass} htmlFor="space-name">
-            Tên không gian
-          </label>
-          <input
-            id="space-name"
-            value={displayName}
-            onChange={(event) => setDisplayName(event.target.value)}
-            placeholder="Ví dụ: Cộng đồng sáng tạo"
-            className={inputClass}
-            autoFocus
-          />
-        </div>
-        <div>
-          <label className={labelClass} htmlFor="space-desc">
-            Mô tả
-          </label>
-          <textarea
-            id="space-desc"
-            value={description}
-            onChange={(event) => setDescription(event.target.value)}
-            placeholder="Giới thiệu ngắn về không gian này"
-            rows={3}
-            className={inputClass}
-          />
-        </div>
-        <div className="rounded-xl border border-slate-200 p-3.5 dark:border-slate-700">
-          <Switch
-            checked={approval}
-            onChange={setApproval}
-            label="Duyệt thành viên"
-            description="Người mới cần Owner chấp thuận trước khi tham gia."
-          />
-        </div>
-        <p className="flex items-start gap-2 text-[11.5px] leading-relaxed text-slate-500 dark:text-slate-400">
-          <Lock size={14} className="mt-0.5 shrink-0" />
-          Giới hạn theo gói: Free 1 không gian, Basic 2, Premium 3. Quản trị viên không giới hạn.
-        </p>
-        {error ? (
-          <p className="rounded-lg bg-rose-50 px-3 py-2 text-[12.5px] font-medium text-rose-700 dark:bg-rose-500/10 dark:text-rose-300">
-            {error}
-          </p>
-        ) : null}
-      </div>
-    </Modal>
   );
 }
 
@@ -527,7 +432,7 @@ function JoinModal({
     <Modal
       open={open}
       onClose={onClose}
-      title="Tham gia không gian"
+      title="Tham gia nhóm"
       description="Nhập Group ID mà bạn được chia sẻ."
       footer={
         <>
@@ -547,7 +452,7 @@ function JoinModal({
         id="join-id"
         value={groupId}
         onChange={(event) => setGroupId(event.target.value)}
-        placeholder="cs-…"
+        placeholder="grp-… hoặc cs-…"
         className={inputClass}
         autoFocus
       />
@@ -574,8 +479,8 @@ function Landing() {
             </span>
           </h1>
           <p className="mt-5 max-w-xl text-[15px] leading-relaxed text-slate-600 dark:text-slate-300">
-            UnitedChat gộp tin nhắn riêng, nhóm chat và không gian cộng đồng vào một nơi. Chia sẻ
-            ảnh, tệp, quản lý thành viên và cá nhân hoá hồ sơ — nhanh, gọn, an toàn.
+            UnitedChat gộp tin nhắn riêng và nhóm chat vào một nơi. Chia sẻ ảnh, tệp, quản lý
+            thành viên và cá nhân hoá hồ sơ — nhanh, gọn, an toàn.
           </p>
           <div className="mt-7 flex flex-wrap items-center gap-3">
             <Link to="/sign-up">
@@ -641,7 +546,7 @@ function Landing() {
           </div>
           <div className="absolute -bottom-5 -left-4 hidden w-52 rounded-2xl border border-slate-200 bg-white p-3 shadow-xl sm:block dark:border-slate-700 dark:bg-slate-900">
             <p className="text-[10.5px] font-bold uppercase tracking-wide text-slate-400">
-              Không gian nổi bật
+              Nhóm nổi bật
             </p>
             <div className="mt-2 flex items-center gap-2">
               <span className="grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-br from-emerald-500 to-teal-400 text-[12px] font-black text-white">
@@ -666,8 +571,8 @@ function Landing() {
             text: "Tin nhắn riêng và nhóm hiển thị ngay khi gửi, kèm trạng thái đang hoạt động.",
           },
           {
-            icon: <Hash size={20} />,
-            title: "Không gian có kiểm duyệt",
+            icon: <Users size={20} />,
+            title: "Nhóm có kiểm duyệt",
             text: "Duyệt thành viên, phân quyền Owner/Admin, tạm ngừng hoặc xoá nhóm khi cần.",
           },
           {

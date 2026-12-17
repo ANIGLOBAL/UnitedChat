@@ -65,18 +65,49 @@ async function handle({ request, params, context }: Route.LoaderArgs | Route.Act
         .bind(fileId, me)
         .first<{ ok: number }>();
       if (!shared) {
-        // Space avatar/banner: any active member of a shared Group Space may
-        // view the referenced profile image (ChatSpace members pages).
-        const spaceShared = await env.DB.prepare(
-          `SELECT 1 AS ok FROM "unitedchat_groupSpaceMember" AS m1
-            JOIN "unitedchat_groupSpaceMember" AS m2 ON m1."groupId" = m2."groupId"
-           WHERE m1."status" = 'active' AND m2."status" = 'active'
-             AND m1."userId" = ? AND m2."userId" = ? LIMIT 1`,
+        // Group avatar/cover: a file referenced by live group metadata is
+        // readable by that group's members (active or suspended groups).
+        const groupMedia = await env.DB.prepare(
+          `SELECT 1 AS ok
+             FROM "unitedchat_groupSpace" AS g
+             JOIN "unitedchat_conversationParticipant" AS p
+               ON p."conversationId" = g."conversationId" AND p."userId" = ?
+            WHERE g."status" IN ('active', 'suspended')
+              AND (g."avatarFileId" = ? OR g."coverFileId" = ?)
+            LIMIT 1`,
         )
-          .bind(row.ownerId, me)
+          .bind(me, fileId, fileId)
           .first<{ ok: number }>();
-        if (!spaceShared) {
-          return Response.json({ error: "Forbidden." }, { status: 403 });
+        if (!groupMedia) {
+          // Co-member profile images: avatar/banner files of a user who shares
+          // a DM or a live group conversation with the requester.
+          const coMemberImage = await env.DB.prepare(
+            `SELECT 1 AS ok
+               FROM "unitedchat_user" AS u
+               JOIN "unitedchat_conversationParticipant" AS mine
+                 ON mine."userId" = ?
+               JOIN "unitedchat_conversationParticipant" AS theirs
+                 ON theirs."conversationId" = mine."conversationId"
+                AND theirs."userId" = u."id"
+               JOIN "unitedchat_conversation" AS c ON c."id" = mine."conversationId"
+               LEFT JOIN "unitedchat_groupSpace" AS g ON g."conversationId" = c."id"
+              WHERE u."id" = ?
+                AND (u."image" = ? OR u."bannerFileId" = ?)
+                AND (
+                  c."kind" = 'dm'
+                  OR (
+                    c."kind" = 'group'
+                    AND g."groupId" IS NOT NULL
+                    AND g."status" IN ('active', 'suspended')
+                  )
+                )
+              LIMIT 1`,
+          )
+            .bind(me, row.ownerId, fileId, fileId)
+            .first<{ ok: number }>();
+          if (!coMemberImage) {
+            return Response.json({ error: "Forbidden." }, { status: 403 });
+          }
         }
       }
     }

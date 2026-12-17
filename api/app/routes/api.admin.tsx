@@ -1,6 +1,13 @@
 import { getSession } from "../lib/auth.server";
 import { requireAdmin, audit } from "../lib/admin.server";
 import { b2DeleteFileVersion } from "../lib/b2.server";
+import {
+  deleteGroup,
+  deleteOwnedGroupsForUser,
+  getGroupByGroupId,
+  getSetting,
+  setGroupCreationEnabled,
+} from "../lib/group.server";
 import type { AppEnv } from "../lib/env";
 import { envContext } from "../lib/env-context";
 import type { Route } from "./+types/api.admin";
@@ -20,7 +27,7 @@ async function handle({ request, context }: Route.LoaderArgs | Route.ActionArgs)
 
     // Dashboard counters (Section 16.3) — real queries only.
     if (url.searchParams.get("stats") !== null) {
-      const [users, conversations, files, plans, groupSwitch, spaceSwitch] = await Promise.all([
+      const [users, conversations, files, plans, groupSwitch] = await Promise.all([
         env.DB.prepare(
           "SELECT \"status\", COUNT(*) AS n FROM \"unitedchat_user\" GROUP BY \"status\"",
         ).all<{ status: string; n: number }>(),
@@ -33,13 +40,9 @@ async function handle({ request, context }: Route.LoaderArgs | Route.ActionArgs)
         env.DB.prepare(
           'SELECT "role", COUNT(*) AS n FROM "unitedchat_user" GROUP BY "role"',
         ).all<{ role: string; n: number }>(),
-        env.DB.prepare(
-          'SELECT "value" FROM "unitedchat_setting" WHERE "key" = \'allow_group_creation\' LIMIT 1',
-        ).first<{ value: string }>(),
-        env.DB.prepare(
-          'SELECT "value" FROM "unitedchat_setting" WHERE "key" = \'group_space_creation_enabled\' LIMIT 1',
-        ).first<{ value: string }>(),
+        getSetting(env, "allow_group_creation", "1"),
       ]);
+      const allowGroupCreation = groupSwitch === "1";
       return Response.json({
         stats: {
           users: Object.fromEntries(users.results.map((r) => [r.status, r.n])),
@@ -48,8 +51,8 @@ async function handle({ request, context }: Route.LoaderArgs | Route.ActionArgs)
           ),
           files: { count: Number(files?.n ?? 0), bytes: Number(files?.bytes ?? 0) },
           roles: Object.fromEntries(plans.results.map((r) => [r.role, r.n])),
-          allowGroupCreation: groupSwitch ? groupSwitch.value === "1" : true,
-          allowSpaceCreation: spaceSwitch ? spaceSwitch.value === "1" : true,
+          allowGroupCreation,
+          allowSpaceCreation: allowGroupCreation,
         },
       });
     }
@@ -67,43 +70,54 @@ async function handle({ request, context }: Route.LoaderArgs | Route.ActionArgs)
       return Response.json({ files: rows.results });
     }
 
-    // Group Spaces overview (PROJECT_SPEC_2.md §12.1/§12.2).
-    if (url.searchParams.get("spaces_stats") !== null) {
+    // Unified group overview + moderation (legacy spaces_* query aliases kept).
+    if (
+      url.searchParams.get("groups_stats") !== null ||
+      url.searchParams.get("spaces_stats") !== null
+    ) {
       const [byStatus, members, pending] = await Promise.all([
         env.DB.prepare(
           'SELECT "status", COUNT(*) AS n FROM "unitedchat_groupSpace" GROUP BY "status"',
         ).all<{ status: string; n: number }>(),
         env.DB.prepare(
-          "SELECT COUNT(*) AS n FROM \"unitedchat_groupSpaceMember\" WHERE \"status\" = 'active'",
+          `SELECT COUNT(*) AS n
+             FROM "unitedchat_conversationParticipant" AS p
+             JOIN "unitedchat_conversation" AS c ON c."id" = p."conversationId"
+             JOIN "unitedchat_groupSpace" AS g ON g."conversationId" = c."id"
+            WHERE c."kind" = 'group' AND g."status" IN ('active', 'suspended')`,
         ).first<{ n: number }>(),
         env.DB.prepare(
           "SELECT COUNT(*) AS n FROM \"unitedchat_groupSpaceJoinRequest\" WHERE \"status\" = 'pending'",
         ).first<{ n: number }>(),
       ]);
-      return Response.json({
-        spaces: {
-          total: byStatus.results.reduce((a, r) => a + r.n, 0),
-          byStatus: Object.fromEntries(byStatus.results.map((r) => [r.status, r.n])),
-          members: Number(members?.n ?? 0),
-          pendingRequests: Number(pending?.n ?? 0),
-        },
-      });
+      const stats = {
+        total: byStatus.results.reduce((a, r) => a + r.n, 0),
+        byStatus: Object.fromEntries(byStatus.results.map((r) => [r.status, r.n])),
+        members: Number(members?.n ?? 0),
+        pendingRequests: Number(pending?.n ?? 0),
+      };
+      return Response.json({ groups: stats, spaces: stats });
     }
 
-    if (url.searchParams.get("spaces") !== null) {
+    if (
+      url.searchParams.get("groups") !== null ||
+      url.searchParams.get("spaces") !== null
+    ) {
       const like = `%${(url.searchParams.get("q") ?? "").trim()}%`;
       const rows = await env.DB.prepare(
         `SELECT g."groupId", g."displayName", g."status", g."createdAt", g."ownerUserId",
                 u."username" AS ownerUsername,
-                (SELECT COUNT(*) FROM "unitedchat_groupSpaceMember" AS m WHERE m."groupId" = g."groupId" AND m."status" = 'active') AS memberCount
-           FROM "unitedchat_groupSpace" AS g LEFT JOIN "unitedchat_user" AS u ON u."id" = g."ownerUserId"
+                (SELECT COUNT(*) FROM "unitedchat_conversationParticipant" AS p
+                  WHERE p."conversationId" = g."conversationId") AS memberCount
+           FROM "unitedchat_groupSpace" AS g
+           LEFT JOIN "unitedchat_user" AS u ON u."id" = g."ownerUserId"
           WHERE g."status" IN ('active','suspended')
             AND (g."displayName" LIKE ? OR g."groupId" LIKE ? OR u."username" LIKE ?)
           ORDER BY g."updatedAt" DESC LIMIT 25`,
       )
         .bind(like, like, like)
         .all<Record<string, unknown>>();
-      return Response.json({ groupSpaces: rows.results });
+      return Response.json({ groups: rows.results, groupSpaces: rows.results });
     }
 
     // Audit log feed (Section 16.9).
@@ -154,14 +168,14 @@ async function handle({ request, context }: Route.LoaderArgs | Route.ActionArgs)
         ? body.reason.trim().slice(0, 200)
         : null;
 
-    // System-wide switch: Allow Group Creation (Section 16.8).
-    if (action2 === "toggle_group_creation") {
-      const enabled = body.enabled === true || body.enabled === "true" || body.enabled === "1";
-      await env.DB.prepare(
-        "INSERT INTO \"unitedchat_setting\" (\"key\",\"value\",\"updatedAt\") VALUES ('allow_group_creation', ?, ?) ON CONFLICT(\"key\") DO UPDATE SET \"value\" = excluded.\"value\", \"updatedAt\" = excluded.\"updatedAt\"",
-      )
-        .bind(enabled ? "1" : "0", new Date().toISOString().replace("T", " ").slice(0, 19))
-        .run();
+    // One canonical group-creation switch; legacy action alias accepted.
+    if (
+      action2 === "toggle_group_creation" ||
+      action2 === "toggle_space_creation"
+    ) {
+      const enabled =
+        body.enabled === true || body.enabled === "true" || body.enabled === "1";
+      await setGroupCreationEnabled(env, enabled);
       await audit(
         env,
         me,
@@ -169,25 +183,11 @@ async function handle({ request, context }: Route.LoaderArgs | Route.ActionArgs)
         null,
         enabled ? "enabled group creation" : "disabled group creation",
       );
-      return Response.json({ ok: true, allowGroupCreation: enabled });
-    }
-
-    // ChatSpace global switch (PROJECT_SPEC_2.md §5.2/§12.3).
-    if (action2 === "toggle_space_creation") {
-      const enabled = body.enabled === true || body.enabled === "true" || body.enabled === "1";
-      await env.DB.prepare(
-        "INSERT INTO \"unitedchat_setting\" (\"key\",\"value\",\"updatedAt\") VALUES ('group_space_creation_enabled', ?, ?) ON CONFLICT(\"key\") DO UPDATE SET \"value\" = excluded.\"value\", \"updatedAt\" = excluded.\"updatedAt\"",
-      )
-        .bind(enabled ? "1" : "0", new Date().toISOString().replace("T", " ").slice(0, 19))
-        .run();
-      await audit(
-        env,
-        me,
-        "setting.group_space_creation_enabled",
-        null,
-        enabled ? "enabled space creation" : "disabled space creation",
-      );
-      return Response.json({ ok: true, spaceCreation: enabled });
+      return Response.json({
+        ok: true,
+        allowGroupCreation: enabled,
+        spaceCreation: enabled,
+      });
     }
 
     if (action2 === "set_plan") {
@@ -205,40 +205,42 @@ async function handle({ request, context }: Route.LoaderArgs | Route.ActionArgs)
       return Response.json({ ok: true, plan: planRaw });
     }
 
-    // ChatSpace moderation: suspend/unsuspend/delete a Group Space (§12.2).
-    // Suspended preserves the owner slot; delete frees it (id not reusable).
-    if (action2 === "space_suspend" || action2 === "space_unsuspend" || action2 === "space_delete") {      const groupId = typeof body.groupId === "string" ? body.groupId.trim() : "";
+    // Unified group moderation (legacy space_* action names are aliases).
+    const groupModeration = action2.match(
+      /^(group|space)_(suspend|unsuspend|delete)$/,
+    );
+    if (groupModeration) {
+      const verb = groupModeration[2] as "suspend" | "unsuspend" | "delete";
+      const groupId = typeof body.groupId === "string" ? body.groupId.trim() : "";
       if (!groupId) {
         return Response.json({ error: "groupId required." }, { status: 400 });
       }
-      const space = await env.DB.prepare(
-        'SELECT "groupId", "displayName", "conversationId", "status" FROM "unitedchat_groupSpace" WHERE "groupId" = ? LIMIT 1',
-      )
-        .bind(groupId)
-        .first<{ groupId: string; displayName: string; conversationId: string; status: string }>();
-      if (!space || space.status === "deleted") {
+      const group = await getGroupByGroupId(env, groupId);
+      if (!group || group.status === "deleted") {
         return Response.json({ error: "Not found." }, { status: 404 });
       }
-      const now = new Date().toISOString().replace("T", " ").slice(0, 19);
-      const next =
-        action2 === "space_suspend" ? "suspended" : action2 === "space_unsuspend" ? "active" : "deleted";
-      if (space.status === next) {
+      if (verb === "delete") {
+        await deleteGroup(env, group);
+        await audit(
+          env,
+          me,
+          "group.admin.deleted",
+          groupId,
+          reason ?? group.displayName,
+        );
+        return Response.json({ ok: true, status: "deleted" });
+      }
+      const next = verb === "suspend" ? "suspended" : "active";
+      if (group.status === next) {
         return Response.json({ ok: true, status: next });
       }
-      const statements: D1PreparedStatement[] = [
-        env.DB.prepare(
-          'UPDATE "unitedchat_groupSpace" SET "status" = ?, "updatedAt" = ? WHERE "groupId" = ?',
-        ).bind(next, now, groupId),
-      ];
-      if (action2 === "space_delete") {
-        statements.push(
-          env.DB.prepare(
-            'UPDATE "unitedchat_groupSpaceMember" SET "status" = ? WHERE "groupId" = ?',
-          ).bind("left", groupId),
-        );
-      }
-      await env.DB.batch(statements);
-      await audit(env, me, `space.admin.${next}`, groupId, reason ?? space.displayName);
+      const now = new Date().toISOString().replace("T", " ").slice(0, 19);
+      await env.DB.prepare(
+        'UPDATE "unitedchat_groupSpace" SET "status" = ?, "updatedAt" = ? WHERE "groupId" = ?',
+      )
+        .bind(next, now, groupId)
+        .run();
+      await audit(env, me, `group.admin.${next}`, groupId, reason ?? group.displayName);
       return Response.json({ ok: true, status: next });
     }
 
@@ -292,6 +294,7 @@ async function handle({ request, context }: Route.LoaderArgs | Route.ActionArgs)
           );
         }
       }
+      await deleteOwnedGroupsForUser(env, userId);
       await env.DB.prepare('DELETE FROM "unitedchat_user" WHERE "id" = ?')
         .bind(userId)
         .run();

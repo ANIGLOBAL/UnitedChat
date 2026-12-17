@@ -5,10 +5,10 @@ import {
   Alert,
   Chat,
   FileIcon,
-  Hash,
   Search,
   Shield,
   Trash,
+  UserIcon,
   Users,
 } from "~/components/icons";
 import {
@@ -30,10 +30,15 @@ type Stats = {
   files: { count: number; bytes: number };
   roles: Record<string, number>;
   allowGroupCreation: boolean;
-  allowSpaceCreation: boolean;
 };
 
-type SpaceRow = {
+type GroupStats = {
+  total: number;
+  members: number;
+  pendingRequests: number;
+};
+
+type GroupRow = {
   groupId: string;
   displayName: string;
   status: string;
@@ -63,12 +68,12 @@ type AuditRow = {
   actor: string | null;
 };
 
-type Tab = "overview" | "spaces" | "users" | "audit";
+type Tab = "overview" | "groups" | "users" | "audit";
 
 const TABS: { key: Tab; label: string; icon: React.ReactNode }[] = [
   { key: "overview", label: "Tổng quan", icon: <Shield size={15} /> },
-  { key: "spaces", label: "Không gian", icon: <Hash size={15} /> },
-  { key: "users", label: "Người dùng", icon: <Users size={15} /> },
+  { key: "groups", label: "Nhóm", icon: <Users size={15} /> },
+  { key: "users", label: "Người dùng", icon: <UserIcon size={15} /> },
   { key: "audit", label: "Nhật ký", icon: <FileIcon size={15} /> },
 ];
 
@@ -77,8 +82,8 @@ export default function Control() {
   const toast = useToast();
   const [tab, setTab] = useState<Tab>("overview");
   const [stats, setStats] = useState<Stats | null>(null);
-  const [spaceStats, setSpaceStats] = useState<{ total: number; members: number; pendingRequests: number } | null>(null);
-  const [spaceRows, setSpaceRows] = useState<SpaceRow[]>([]);
+  const [groupStats, setGroupStats] = useState<GroupStats | null>(null);
+  const [groupRows, setGroupRows] = useState<GroupRow[]>([]);
   const [userRows, setUserRows] = useState<UserRow[]>([]);
   const [auditRows, setAuditRows] = useState<AuditRow[]>([]);
   const [query, setQuery] = useState("");
@@ -91,21 +96,19 @@ export default function Control() {
   } | null>(null);
 
   const loadOverview = useCallback(async () => {
-    const [statAnswer, spaceAnswer] = await Promise.all([
+    const [statAnswer, groupAnswer] = await Promise.all([
       api<{ stats: Stats }>("/api/admin?stats=1"),
-      api<{ spaces: { total: number; members: number; pendingRequests: number } }>(
-        "/api/admin?spaces_stats=1",
-      ),
+      api<{ groups: GroupStats }>("/api/admin?groups_stats=1"),
     ]);
     if (statAnswer.ok) setStats(statAnswer.data.stats);
-    if (spaceAnswer.ok) setSpaceStats(spaceAnswer.data.spaces);
+    if (groupAnswer.ok) setGroupStats(groupAnswer.data.groups);
   }, []);
 
-  const loadSpaces = useCallback(async (q: string) => {
-    const params = new URLSearchParams({ spaces: "1" });
+  const loadGroups = useCallback(async (q: string) => {
+    const params = new URLSearchParams({ groups: "1" });
     if (q.trim()) params.set("q", q.trim());
-    const answer = await api<{ groupSpaces: SpaceRow[] }>(`/api/admin?${params.toString()}`);
-    if (answer.ok) setSpaceRows(answer.data.groupSpaces);
+    const answer = await api<{ groups: GroupRow[] }>(`/api/admin?${params.toString()}`);
+    if (answer.ok) setGroupRows(answer.data.groups);
   }, []);
 
   const loadUsers = useCallback(async (q: string) => {
@@ -126,10 +129,10 @@ export default function Control() {
   useEffect(() => {
     if (!user || user.role !== "admin") return;
     if (tab === "overview") void loadOverview();
-    else if (tab === "spaces") void loadSpaces(query);
+    else if (tab === "groups") void loadGroups(query);
     else if (tab === "users") void loadUsers(query);
     else void loadAudit();
-  }, [user, tab, loadOverview, loadSpaces, loadUsers, loadAudit, query]);
+  }, [user, tab, loadOverview, loadGroups, loadUsers, loadAudit, query]);
 
   async function adminPost(body: Record<string, unknown>) {
     setBusy(true);
@@ -141,7 +144,7 @@ export default function Control() {
     }
     toast.push("Đã thực hiện.", "success");
     if (tab === "overview") void loadOverview();
-    else if (tab === "spaces") void loadSpaces(query);
+    else if (tab === "groups") void loadGroups(query);
     else if (tab === "users") void loadUsers(query);
     else void loadAudit();
     return true;
@@ -231,17 +234,17 @@ export default function Control() {
               icon={<Users size={18} />}
             />
             <Metric
-              label="Không gian"
-              value={String(spaceStats?.total ?? 0)}
-              hint={`${spaceStats?.members ?? 0} thành viên`}
-              icon={<Hash size={18} />}
+              label="Nhóm"
+              value={String(groupStats?.total ?? 0)}
+              hint={`${groupStats?.members ?? 0} thành viên`}
+              icon={<Users size={18} />}
             />
             <Metric
               label="Cuộc trò chuyện"
               value={String(
                 Object.values(stats?.conversations ?? {}).reduce((sum, value) => sum + value, 0),
               )}
-              hint={`${spaceStats?.pendingRequests ?? 0} yêu cầu chờ`}
+              hint={`${groupStats?.pendingRequests ?? 0} yêu cầu chờ`}
               icon={<Chat size={18} />}
             />
             <Metric
@@ -258,21 +261,12 @@ export default function Control() {
             </h2>
             <div className="mt-3 space-y-2">
               <ToggleRow
-                label="Cho phép tạo nhóm chat"
-                description="Tắt để chặn tạo nhóm chat mới."
+                label="Cho phép tạo nhóm"
+                description="Tắt để chặn mọi người tạo nhóm chat mới."
                 checked={stats?.allowGroupCreation ?? true}
                 disabled={busy}
                 onChange={(enabled) =>
                   void adminPost({ action: "toggle_group_creation", enabled })
-                }
-              />
-              <ToggleRow
-                label="Cho phép tạo không gian"
-                description="Tắt để chặn mọi người tạo không gian mới."
-                checked={stats?.allowSpaceCreation ?? true}
-                disabled={busy}
-                onChange={(enabled) =>
-                  void adminPost({ action: "toggle_space_creation", enabled })
                 }
               />
             </div>
@@ -280,7 +274,7 @@ export default function Control() {
         </div>
       ) : null}
 
-      {tab === "spaces" ? (
+      {tab === "groups" ? (
         <section className="mt-5">
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative min-w-[220px] flex-1">
@@ -292,31 +286,31 @@ export default function Control() {
                 className={`${inputClass} pl-9`}
               />
             </div>
-            <Button variant="secondary" onClick={() => void loadSpaces(query)}>
+            <Button variant="secondary" onClick={() => void loadGroups(query)}>
               Tìm
             </Button>
           </div>
           <div className="mt-3 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
-            {spaceRows.length === 0 ? (
+            {groupRows.length === 0 ? (
               <EmptyState
-                icon={<Hash size={22} />}
-                title="Không có không gian"
-                description="Thử từ khoá khác hoặc tạo không gian mới."
+                icon={<Users size={22} />}
+                title="Không có nhóm"
+                description="Thử từ khoá khác hoặc tạo nhóm mới."
               />
             ) : (
               <ul className="divide-y divide-slate-100 dark:divide-slate-800">
-                {spaceRows.map((space) => (
-                  <li key={space.groupId} className="flex flex-wrap items-center gap-3 px-4 py-3">
-                    <Avatar name={space.displayName} size="md" />
+                {groupRows.map((group) => (
+                  <li key={group.groupId} className="flex flex-wrap items-center gap-3 px-4 py-3">
+                    <Avatar name={group.displayName} size="md" />
                     <div className="min-w-0 flex-1">
                       <p className="flex items-center gap-2 truncate text-[13px] font-bold text-slate-800 dark:text-slate-100">
-                        {space.displayName}
-                        <Badge tone={space.status === "active" ? "emerald" : "rose"}>
-                          {space.status}
+                        {group.displayName}
+                        <Badge tone={group.status === "active" ? "emerald" : "rose"}>
+                          {group.status}
                         </Badge>
                       </p>
                       <p className="truncate text-[11.5px] text-slate-500 dark:text-slate-400">
-                        {space.groupId} · @{space.ownerUsername || "?"} · {space.memberCount} thành viên
+                        {group.groupId} · @{group.ownerUsername || "?"} · {group.memberCount} thành viên
                       </p>
                     </div>
                     <div className="flex gap-1.5">
@@ -326,12 +320,13 @@ export default function Control() {
                         disabled={busy}
                         onClick={() =>
                           void adminPost({
-                            action: space.status === "active" ? "space_suspend" : "space_unsuspend",
-                            groupId: space.groupId,
+                            action:
+                              group.status === "active" ? "group_suspend" : "group_unsuspend",
+                            groupId: group.groupId,
                           })
                         }
                       >
-                        {space.status === "active" ? "Tạm ngưng" : "Mở lại"}
+                        {group.status === "active" ? "Tạm ngưng" : "Mở lại"}
                       </Button>
                       <Button
                         size="sm"
@@ -341,11 +336,12 @@ export default function Control() {
                         icon={<Trash size={14} />}
                         onClick={() =>
                           setConfirm({
-                            title: `Xoá "${space.displayName}"?`,
-                            description: "Không gian sẽ bị xoá và không thể khôi phục.",
+                            title: `Xoá "${group.displayName}"?`,
+                            description:
+                              "Nhóm sẽ bị xoá cùng toàn bộ thành viên, tin nhắn và yêu cầu tham gia.",
                             danger: true,
                             run: async () => {
-                              await adminPost({ action: "space_delete", groupId: space.groupId });
+                              await adminPost({ action: "group_delete", groupId: group.groupId });
                             },
                           })
                         }

@@ -81,8 +81,7 @@ export default function SignIn() {
             một tài khoản duy nhất.
           </h1>
           <p className="mt-4 max-w-sm text-[14px] leading-relaxed text-indigo-100">
-            Nhắn tin riêng, lập nhóm, tạo không gian cộng đồng và chia sẻ ảnh, tệp — tất cả trong
-            UnitedChat.
+            Nhắn tin riêng, lập nhóm chat và chia sẻ ảnh, tệp — tất cả trong UnitedChat.
           </p>
           <div className="mt-8 grid gap-3 text-[13px] text-indigo-50">
             <p className="flex items-center gap-2.5">

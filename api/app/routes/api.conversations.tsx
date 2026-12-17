@@ -1,5 +1,10 @@
-﻿import { sealConversationKey } from "../lib/conv-key.server";
-import { getSession } from "../lib/auth.server";
+﻿import { getSession } from "../lib/auth.server";
+import {
+  createGroup,
+  memberShape,
+  normalizeRole,
+  type GroupRow,
+} from "../lib/group.server";
 import type { AppEnv } from "../lib/env";
 import { envContext } from "../lib/env-context";
 import type { Route } from "./+types/api.conversations";
@@ -32,6 +37,29 @@ async function isParticipant(
   return row !== null;
 }
 
+type InboxRow = {
+  conversationId: string;
+  kind: string;
+  title: string | null;
+  startedAt: string;
+  updatedAt: string;
+  lastReadAt: string | null;
+  role: string;
+  joinedAt: string;
+  groupId: string | null;
+  ownerUserId: string | null;
+  displayName: string | null;
+  description: string | null;
+  avatarFileId: string | null;
+  coverFileId: string | null;
+  theme: string | null;
+  groupStatus: string | null;
+  requireOwnerApproval: number | null;
+  allowMemberChat: number | null;
+  groupCreatedAt: string | null;
+  groupUpdatedAt: string | null;
+};
+
 async function handle({ request, context }: Route.LoaderArgs | Route.ActionArgs) {
   const env = context.get(envContext) as AppEnv;
   const session = await getSession(env, request);
@@ -39,17 +67,33 @@ async function handle({ request, context }: Route.LoaderArgs | Route.ActionArgs)
   const me = String(session.user.id);
 
   if (request.method === "GET") {
-    // Two-step inbox assembly: my membership rows first, then every
-    // conversation's participants (DM or group) in one join query.
+    // Canonical membership is conversationParticipant for both DMs and groups.
+    // Groups without live metadata (or retired groups) are hidden.
     const mine = await env.DB.prepare(
-      `SELECT p."conversationId", c."kind", c."title", c."createdAt" AS startedAt, c."updatedAt", p."lastReadAt"
+      `SELECT p."conversationId", c."kind", c."title",
+              c."createdAt" AS startedAt, c."updatedAt", p."lastReadAt",
+              p."role", p."joinedAt",
+              g."groupId", g."ownerUserId", g."displayName", g."description",
+              g."avatarFileId", g."coverFileId", g."theme",
+              g."status" AS groupStatus, g."requireOwnerApproval",
+              g."allowMemberChat", g."createdAt" AS groupCreatedAt,
+              g."updatedAt" AS groupUpdatedAt
          FROM "unitedchat_conversationParticipant" AS p
          JOIN "unitedchat_conversation" AS c ON c."id" = p."conversationId"
+         LEFT JOIN "unitedchat_groupSpace" AS g ON g."conversationId" = c."id"
         WHERE p."userId" = ?
+          AND (
+            c."kind" = 'dm'
+            OR (
+              c."kind" = 'group'
+              AND g."groupId" IS NOT NULL
+              AND g."status" IN ('active', 'suspended')
+            )
+          )
         ORDER BY c."updatedAt" DESC`,
     )
       .bind(me)
-      .all<Record<string, unknown>>();
+      .all<InboxRow>();
 
     if (mine.results.length === 0) {
       return Response.json({ conversations: [] });
@@ -86,12 +130,37 @@ async function handle({ request, context }: Route.LoaderArgs | Route.ActionArgs)
       const lastMessage = await stub
         .latest(conversationId, me)
         .catch(() => null);
+      const membership = {
+        role: normalizeRole(row.role),
+        lastReadAt: row.lastReadAt ?? null,
+        joinedAt: row.joinedAt,
+      };
+      const group: GroupRow | null =
+        row.kind === "group" && row.groupId && row.ownerUserId && row.groupStatus
+          ? {
+              groupId: row.groupId,
+              conversationId,
+              ownerUserId: row.ownerUserId,
+              displayName: row.displayName ?? row.title ?? "Nhóm",
+              description: row.description ?? null,
+              avatarFileId: row.avatarFileId ?? null,
+              coverFileId: row.coverFileId ?? null,
+              theme: row.theme ?? "default",
+              status: row.groupStatus,
+              requireOwnerApproval: Number(row.requireOwnerApproval ?? 0),
+              allowMemberChat: Number(row.allowMemberChat ?? 1),
+              createdAt: row.groupCreatedAt ?? "",
+              updatedAt: row.groupUpdatedAt ?? "",
+            }
+          : null;
       conversations.push({
         id: conversationId,
-        kind: row.kind,
-        title: row.title ?? null,
-        createdAt: row.createdAt,
+        kind: group ? "group" : "dm",
+        title: group ? group.displayName : row.title ?? null,
+        createdAt: row.startedAt,
         updatedAt: row.updatedAt,
+        role: membership.role,
+        group: group ? memberShape(group, membership) : null,
         participants: membersByConversation[conversationId] ?? [],
         unread: Boolean(
           lastMessage && row.lastReadAt && lastMessage.sentAt > String(row.lastReadAt),
@@ -124,6 +193,10 @@ async function handle({ request, context }: Route.LoaderArgs | Route.ActionArgs)
       userIds?: unknown;
       title?: unknown;
       kind?: unknown;
+      displayName?: unknown;
+      description?: unknown;
+      requireOwnerApproval?: unknown;
+      allowMemberChat?: unknown;
     };
 
     const collect = (value: unknown): string[] => {
@@ -155,13 +228,6 @@ async function handle({ request, context }: Route.LoaderArgs | Route.ActionArgs)
     const requestedIds = [...collectIds(decoded.userId), ...collectIds(decoded.userIds)]
       .filter((v, i, arr) => arr.indexOf(v) === i)
       .filter((id) => id !== me);
-
-    if (requestedUsernames.length === 0 && requestedIds.length === 0) {
-      return Response.json(
-        { error: "Cần ít nhất một người dùng khác (username hoặc userId)." },
-        { status: 400 },
-      );
-    }
 
     type Person = { id: string; username: string; name: string; image: string | null };
     const foundPeople: Person[] = [];
@@ -195,6 +261,59 @@ async function handle({ request, context }: Route.LoaderArgs | Route.ActionArgs)
     const others = foundPeople.filter(
       (person, index, arr) => arr.findIndex((p) => p.id === person.id) === index,
     );
+
+    const isGroup =
+      decoded.kind === "group" ||
+      others.length > 1 ||
+      (decoded.displayName !== undefined && decoded.displayName !== null);
+
+    if (isGroup) {
+      const requestedName =
+        typeof decoded.displayName === "string"
+          ? decoded.displayName
+          : typeof decoded.title === "string"
+            ? decoded.title
+            : "";
+      const created = await createGroup(env, me, {
+        displayName: requestedName,
+        description:
+          typeof decoded.description === "string" ? decoded.description : null,
+        requireOwnerApproval: decoded.requireOwnerApproval !== false,
+        allowMemberChat: decoded.allowMemberChat !== false,
+        memberIds: others.map((person) => person.id),
+      });
+      if (!created.ok) {
+        return Response.json(
+          { error: created.error },
+          { status: created.status },
+        );
+      }
+      const group = created.group;
+      return Response.json({
+        conversation: {
+          id: group.conversationId,
+          kind: "group",
+          title: group.displayName,
+          role: "owner",
+          group: memberShape(group, {
+            role: "owner",
+            lastReadAt: group.createdAt,
+            joinedAt: group.createdAt,
+          }),
+          participants: [
+            {
+              id: me,
+              username: session.user.username,
+              name: session.user.name,
+              image: (session.user as { image?: string | null }).image ?? null,
+              role: "owner",
+            },
+            ...others.map((r) => ({ ...r, role: "member" })),
+          ],
+        },
+      });
+    }
+
     if (others.length === 0) {
       return Response.json(
         { error: "Cần ít nhất một người dùng khác." },
@@ -202,32 +321,8 @@ async function handle({ request, context }: Route.LoaderArgs | Route.ActionArgs)
       );
     }
 
-    const isGroup = decoded.kind === "group" || others.length > 1;
-    if (isGroup) {
-      // System-wide switch (PROJECT_SPEC.md Section 16.8): admins may disable
-      // group creation for everyone (admins keep their own override).
-      const settingRow = await env.DB.prepare(
-        'SELECT "value" FROM "unitedchat_setting" WHERE "key" = \'allow_group_creation\' LIMIT 1',
-      ).first<{ value: string }>();
-      const groupAdmin =
-        session.user.role === "admin";
-      const allowed = settingRow ? settingRow.value === "1" : true;
-      if (!allowed && !groupAdmin) {
-        return Response.json(
-          { error: "Tạo nhóm hiện bị tắt bởi quản trị viên." },
-          { status: 403 },
-        );
-      }
-    }
-    const title =
-      isGroup && typeof decoded.title === "string" && decoded.title.trim()
-        ? decoded.title.trim().slice(0, 80)
-        : null;
-
+    const conversationId = await dmId(me, others[0].id);
     const now = new Date().toISOString().replace("T", " ").slice(0, 19);
-    const conversationId = isGroup
-      ? `grp:${crypto.randomUUID()}`
-      : await dmId(me, others[0].id);
 
     const existing = await env.DB.prepare(
       'SELECT "keyEnvelope" FROM "unitedchat_conversation" WHERE "id" = ? LIMIT 1',
@@ -236,20 +331,20 @@ async function handle({ request, context }: Route.LoaderArgs | Route.ActionArgs)
       .first<{ keyEnvelope: string }>();
 
     if (!existing) {
+      const { sealConversationKey } = await import("../lib/conv-key.server");
       const keyEnvelope = await sealConversationKey(
         env.CONVERSATION_KEY_ENCRYPTION_KEY,
       );
       const statements: D1PreparedStatement[] = [
         env.DB.prepare(
           'INSERT INTO "unitedchat_conversation" ("id","kind","title","keyEnvelope","createdByUserId","createdAt","updatedAt") VALUES (?, ?, ?, ?, ?, ?, ?)',
-        ).bind(conversationId, isGroup ? "group" : "dm", title, keyEnvelope, me, now, now),
+        ).bind(conversationId, "dm", null, keyEnvelope, me, now, now),
       ];
-      const participantUserIds = [me, ...others.map((r) => r.id)];
-      for (const userId of [...new Set(participantUserIds)]) {
+      for (const userId of [me, others[0].id]) {
         statements.push(
           env.DB.prepare(
-            'INSERT OR IGNORE INTO "unitedchat_conversationParticipant" ("conversationId","userId","lastReadAt","joinedAt") VALUES (?, ?, ?, ?)',
-          ).bind(conversationId, userId, userId === me ? now : null, now),
+            'INSERT OR IGNORE INTO "unitedchat_conversationParticipant" ("conversationId","userId","role","lastReadAt","joinedAt") VALUES (?, ?, ?, ?, ?)',
+          ).bind(conversationId, userId, "member", userId === me ? now : null, now),
         );
       }
       const results = await env.DB.batch(statements);
@@ -263,16 +358,19 @@ async function handle({ request, context }: Route.LoaderArgs | Route.ActionArgs)
     return Response.json({
       conversation: {
         id: conversationId,
-        kind: isGroup ? "group" : "dm",
-        title,
+        kind: "dm",
+        title: null,
+        role: "member",
+        group: null,
         participants: [
           {
             id: me,
             username: session.user.username,
             name: session.user.name,
             image: (session.user as { image?: string | null }).image ?? null,
+            role: "member",
           },
-          ...others.map((r) => ({ id: r.id, username: r.username, name: r.name, image: r.image })),
+          { ...others[0], role: "member" },
         ],
       },
     });
